@@ -373,6 +373,14 @@ The documented project stack is a React UI and Node.js toolchain, a Python backe
 SQLite persistence, and Docker packaging. The UI uses backend APIs intended to support
 additional clients. Identity and access services manage authentication and authorization.
 
+### Python Engineering Standards
+
+Python implementations MUST comply with the approved engineering standards defined in `.specify/memory/engineering-standards.md`.
+Implementation plans MUST identify applicable engineering controls, required validation commands, measurable acceptance thresholds, and supporting verification evidence.
+Implementation tasks MUST incorporate applicable engineering standards and constitutional quality gates into their acceptance criteria.
+Engineering standards MAY impose stricter requirements than this constitution but MUST NOT weaken constitutional requirements.
+Changes to engineering standards MUST undergo maintainer review, versioning, and assessment of their impact on existing specifications, implementation plans, tasks, and CI/CD workflows.
+
 - The feature plan MUST identify affected components, trust boundaries, and the authoritative checks and evidence locations for the change.
 - Access-controlled API operations MUST follow P02’s server-boundary rules for authentication and authorization, including the conditions for any expressly approved single-user application authentication exception. Client-side state MUST NOT serve as the enforcement boundary.
 - Changes to supported SQLite schemas MUST specify the supported starting schema, verification of migration and data integrity, and any recovery procedure required by P08.

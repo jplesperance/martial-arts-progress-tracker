@@ -91,8 +91,98 @@ have been satisfied and validation evidence recorded.
 
 - Use a dedicated branch and worktree for concurrent changes.
 - Work only on the assigned task and component boundaries.
-- Coordinate changes to shared interfaces and dependencies.
+- Coordinate changes to shared interfaces and dependencies.`
 - Do not assume other worktrees contain current changes.
+
+## Python Engineering Standards
+
+- Before substantial work, read `.specify/memory/constitution.md` and
+  `.specify/memory/engineering-standards.md`, the active feature artifacts,
+  applicable ADRs and relevant `.context/` records.
+- Apply approved Python control IDs PY-01–PY-13 and gates G01–G05.
+  Record applicability, commands, thresholds and evidence in the feature plan,
+  tasks and validation record. Never invent a passing result.
+- Verify active Git branch, worktree and Spec Kit feature before edits.
+  Preserve unrelated changes and do not merge or deploy without authorization.
+- Use locked dependencies and documented project validation commands.
+  Do not silently upgrade dependencies, weaken checks or modify approved scope.
+- Use installed engineering skills for applicable review activities:
+  $implementation-planning, $spec-kit-validation, $threat-model,
+  $security-review, $code-review, $test-generation, $dependency-review,
+  $api-contract-review, $documentation-sync, $context-maintenance,
+  $release-readiness, and other conditional skills as documented in the standard.
+- Record actual task/gate evidence in `specs/<feature>/validation.md`.
+  Re-audit dependency changes at integration and all resolved graphs at release.
+  Update session-owned handoffs and verified context without exposing secrets.
+- If a required check cannot run, record BLOCKED/NOT RUN and do not claim
+  completion. Only the authorized maintainer may approve permitted exceptions.
+
+## Feature Roadmap and Development Sequencing
+
+The application feature roadmap is maintained in `docs/roadmap.md`.
+
+### Application-Level Planning
+
+- Establish application-wide objectives, architecture, security requirements, engineering constraints, and feature dependencies before substantial feature implementation.
+- Maintain stable roadmap identifiers for all planned features.
+- Maintain cross-feature requirements separately from feature-specific implementation details.
+- Record foundational architectural decisions in approved ADRs.
+
+### Feature-Level Planning
+
+- Use rolling-wave planning.
+- Maintain high-level scope and dependencies for all planned features.
+- Generate detailed specifications, implementation plans, and tasks primarily for features approaching implementation.
+- Do not generate detailed task lists for unrelated future features without explicit authorization.
+- Derive implementation plans and tasks from the current repository architecture and approved decisions.
+- Reference the applicable roadmap identifier in each feature specification.
+
+### Dependency Management
+
+- Verify prerequisite feature status before beginning implementation.
+- Identify shared interface, data model, security, infrastructure, and dependency requirements.
+- Do not assume that planned functionality has already been implemented.
+- Distinguish existing capabilities from proposed capabilities.
+- Document and obtain authorization for material changes to feature dependencies.
+
+### Feature Execution
+
+- Execute the applicable Spec Kit lifecycle independently for each feature.
+- Complete G01 and G02 before implementation.
+- Complete G03 before asserting implementation completion.
+- Complete G04 before integration.
+- Complete G05 before release.
+- Use applicable engineering and security review skills.
+- Record validation evidence in the designated feature validation artifact.
+
+### Concurrent Development
+
+- Parallelize only features with compatible dependencies and implementation boundaries.
+- Use dedicated feature branches and isolated worktrees.
+- Verify the active Spec Kit feature directory before modifying project artifacts.
+- Coordinate modifications to shared interfaces, database migrations, and dependency lockfiles.
+- Revalidate affected functionality following integration of concurrent changes.
+
+### Feature Completion
+
+- Update feature status only when supported by verification evidence.
+- Update persistent project context following material implementation discoveries.
+- Evaluate implementation discoveries for impact on downstream features.
+- Reconcile affected specifications and plans before dependent implementation begins.
+- Update the roadmap with the feature specification location and integration revision.
+
+The roadmap coordinates feature delivery. It does not replace authoritative Spec Kit feature specifications, plans, tasks, or approved architectural decisions.
+
+## Application-level planning and feature sequencing
+
+- Read the approved constitution, engineering standards, `docs/product-vision.md`, `docs/requirements.md`, `docs/roadmap.md`, architecture, domain model and relevant accepted ADRs before substantial feature planning.
+- Use `$project-inception` for project onboarding, `$feature-decomposition` for feature slicing, `$roadmap-management` for sequencing and status reconciliation, `$feature-readiness` before specifying and implementing, and `$feature-closeout` before and after integration.
+- Maintain immutable R IDs separately from Spec Kit feature directory numbers; link APP requirement IDs and feature spec paths. Keep cross-feature requirements canonical in application requirements, feature details in Spec Kit.
+- Use rolling-wave planning. Plan shared interfaces and security architecture early; defer detailed future plans and tasks until needed.
+- Distinguish SPECIFY readiness from IMPLEMENT readiness. Require actual prerequisite integration or an explicitly approved alternative before implementation. Apply G01–G05 and applicable PY controls; record evidence in feature validation.md.
+- Use dedicated branches and worktrees for concurrent features. Verify active feature directory and branch. Coordinate shared contracts, migrations and lockfiles. Serialize roadmap edits through its designated owner.
+- Never infer integration, release, risk acceptance or authorization from a checked task, generated memory, or another worktree. Preserve stricter requirements; do not commit, merge, push or deploy without authorization.
+- Update project context and assess downstream impact on approved feature closeout. See `docs/development-workflow.md` for status semantics.
 
 ## Definition of Done
 
