@@ -1,0 +1,107 @@
+# Project Context
+
+## Application inception
+
+- On 2026-12-16, the project initiator confirmed that this application is a multi-style
+  revamp of the earlier Wing Chun tracker. The application checkout is greenfield.
+  At revision `a4071ab612307f135fc0a26593857686219219bd`, it contains planning and
+  governance artifacts and no application implementation.
+- The product direction and supporting decisions are recorded in
+  [Product Vision](../docs/product-vision.md). Testable cross-feature requirements
+  belong in the [Application Requirements registry](../docs/requirements.md).
+- Phases 1 and 2 are complete. The initial release serves one person through separate
+  student and instructor accounts. Instructors own style curricula and standards and
+  provide grades. The recorded student and the style's instructors can view recordings
+  and grades. See [Users and stakeholders](../docs/product-vision.md#users-and-stakeholders).
+- Phase 3 is complete. The practice journey includes single-style daily templates,
+  Markdown export of written logs, weekly full-session video assessment, and immediate
+  repetition counts. The app shows readiness once the minimum form repetitions and
+  applicable graded gates are satisfied. An instructor confirms the level change.
+  See [User journeys](../docs/product-vision.md#user-journeys).
+- Phase 4 is complete. The first release uses editable daily templates, fresh curricula,
+  and private YouTube video references. See [Scope and non-goals](../docs/product-vision.md#scope-and-non-goals).
+  The app starts without historical practice data or an import workflow.
+- Phase 5 is complete. The user confirmed planning the upcoming week, independent session edits, and written logs
+  with planned and actual activities. Phase 9 established sectional minimums alongside full-form minimums. Sectional
+  repetitions retain the refinement type for future AI-assisted planning. Instructors use
+  the [1–5 performance scale](../docs/product-vision.md#instructor-performance-scale)
+  and mark gates as met. Advancement requires a separate full-form repetition minimum
+  for each required form and all gates to be met in a single weekly assessment.
+- Phase 6 is complete. Computer access to the home-network server and app-local
+  workflows continue during internet outages while the server is reachable.
+  Android and public deployment are future directions. A representative one-hour
+  practice should take five to ten minutes to log, and up to one week of lost app
+  history is tolerable. Manual backup is the first-release approach. The backup
+  restore procedure remains open.
+  See [Deployment and operations](../docs/architecture.md#deployment-and-operations).
+- Phase 7 is complete. The first release uses separate local credentials and minimal
+  Markdown exports with a promotion note after confirmed advancement. After promotion,
+  the app retains the final passed scores and gate decisions and removes all video
+  references and other weekly scores for the completed level, subject to the Phase 9
+  exception for superseded assessments. Older backups may retain removed evidence until replaced.
+  See [Security requirements](../docs/requirements.md#requirements-registry).
+- Phase 8 is complete. The first release uses React, Python, and SQLite, packaged
+  with Docker for the Ubuntu home server. Manual backups go to an external USB
+  drive. Exact framework and toolchain versions and the restore procedure remain
+  open. See [Application Architecture](../docs/architecture.md#architectural-drivers).
+- Phase 9 is complete. Form competency determines style rank, full-form repetitions
+  from earlier levels do not carry forward, and revised rules govern in-progress
+  advancement immediately. Completed promotions remain intact. Weekly assessments
+  address style rank, and an instructor confirms rank changes. Only a promoted form
+  starts a new count. A changed gate requires a new assessment, with the original
+  preserved as historical evidence. Superseded scores and gate decisions survive rank
+  promotion without the video reference. SLT Level 1 accepts any one of the specified
+  refinement categories for the focused repetition per section. Exact rank mapping
+  remains a curriculum configuration decision.
+  See [Shared Domain Model](../docs/domain-model.md).
+- Phase 10 is complete. The student pastes a private YouTube link, the instructor
+  opens it in YouTube and may save grades as drafts pending review, and the practitioner
+  places dated Markdown exports into Obsidian manually. The Ubuntu backup command writes
+  to USB, with operator-managed cron preferred. Existing logs stay outside the app as
+  reference material. See [External handoffs](../docs/architecture.md#cross-feature-contracts).
+- Phase 11 is complete. A log is sufficient for checking backup outcomes. Before
+  confirming a promotion, the instructor acknowledges the specific data that will be
+  removed. Reversal is outside first-release scope. After restoring an older backup,
+  the operator may manually reconstruct newer promotions from records.
+  See [Quality attributes and tradeoffs](../docs/architecture.md#quality-attributes-and-tradeoffs).
+- Phase 12 and application inception are complete. First-release acceptance covers
+  full style-rank promotions in Wing Chun and a second style, dashboard updates after
+  logging, and one actionable refinement identified from assessment and practice logs.
+  Manual promotion recovery records the attained rank, promotion note and any
+  qualification-evidence gap. See the
+  [acceptance criteria and open questions](../docs/requirements.md#first-release-acceptance).
+  The next planning step is feature decomposition. Implementation readiness and
+  acceptance execution are pending.
+- Architecture review was completed against the inception baseline. ADR-001 through
+  ADR-005 are [proposed architectural decisions](../docs/architecture.md#proposed-foundational-adrs)
+  awaiting maintainer review. The records preserve the confirmed stack and product
+  constraints. Runtime and security verification remain pending, and no G02 approval
+  has been recorded.
+- The initial [system-level threat model](../docs/security/threat-model.md) now records
+  first-release data flows, proposed classifications, 27 STRIDE and business-risk scenarios,
+  conditional target risks, and planned negative tests. Maintainer review, open design
+  decisions, risk dispositions and implementation evidence remain pending.
+- The first-release [feature roadmap](../docs/roadmap.md) contains 12 approved feature
+  slices (R001–R012), maps all 28 draft application requirements and 27 threats, and
+  defines hard prerequisites and an integrated release milestone. The maintainer approved
+  the proposed roadmap on 2026-12-16, including scopes, P0 priorities and hard dependencies.
+  R001 has no hard prerequisites and was assessed READY for SPECIFY. On maintainer
+  invocation it entered Specifying on `feature/001-secure-application-foundation` at
+  base revision `a4071ab612307f135fc0a26593857686219219bd`.
+  See the [specification](../specs/001-secure-application-foundation/spec.md)
+  and [requirements quality checklist](../specs/001-secure-application-foundation/checklists/requirements.md).
+  The specification was marked Approved before the clarification session. On 2026-12-16,
+  the maintainer confirmed trusted home LAN access (excluding guest and untrusted networks
+  and the internet), offline restart of an installed instance, explicit operator initialization
+  of new storage and safe failure if existing storage is missing, the current stable desktop
+  Firefox acceptance target, and manual health and diagnostic log checks. These decisions
+  refine OQ-02/03 and TM-D01/07. A second clarification session confirmed protection
+  against unauthorized reading of a physically removed active server disk and permitted
+  manual local storage unlocking after a full server reboot without internet access.
+  The ready shell must become usable within five seconds of fresh navigation on the
+  defined home-network test profile, both with and without internet access.
+  These decisions add active-server TH-018 protection to R001 and refine TM-D05. USB
+  backup protection and recovery remain allocated to R011. The decisions are recorded
+  in the R001 specification.
+  Concrete design and verification settings remain G02 work. Planning and execution evidence
+  remain pending. R002–R012 remain Approved.
