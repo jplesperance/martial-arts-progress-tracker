@@ -103,5 +103,13 @@
   These decisions add active-server TH-018 protection to R001 and refine TM-D05. USB
   backup protection and recovery remain allocated to R011. The decisions are recorded
   in the R001 specification.
-  Concrete design and verification settings remain G02 work. Planning and execution evidence
-  remain pending. R002–R012 remain Approved.
+  The approved specification and planning baseline were committed at `ab9b6cd`.
+  On 2026-12-16 the maintainer invoked `$speckit-plan`, and R001 entered Planning.
+  [R001 plan](../specs/001-secure-application-foundation/plan.md), [research](../specs/001-secure-application-foundation/research.md),
+  [data model](../specs/001-secure-application-foundation/data-model.md), interface contracts,
+  quickstart and [proposed ADR-006](../docs/adr/006-r001-foundation-design.md) describe the
+  proposed single bundled React/FastAPI application image, Caddy ingress, SQLite/Alembic
+  on guarded encrypted storage, local manual unlock, pinned dependencies and candidate
+  verification. These are design recommendations, pending maintainer approval. The
+  G02 post-task/analysis decision, actual host settings, CI configuration, acceptance and
+  runtime evidence remain pending. G03–G05 have not run. R002–R012 remain Approved.

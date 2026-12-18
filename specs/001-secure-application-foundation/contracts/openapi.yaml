@@ -1,0 +1,112 @@
+openapi: 3.1.0
+info:
+  title: Black Tiger Martial Arts Tracker Foundation API
+  version: 1.0.0
+  description: Proposed initial R001 same-origin read-only API. No protected domain or administrative operation is exposed.
+servers:
+  - url: /
+paths:
+  /api/v1/status:
+    get:
+      operationId: getFoundationStatus
+      summary: Return minimal foundation identity and readiness
+      description: Available only through the approved trusted LAN HTTPS ingress. No query parameters or request body are accepted. The response contains no storage identity, configuration, diagnostics or training data.
+      security: []
+      responses:
+        '200':
+          description: Foundation is ready
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '405':
+          description: Unsupported method (including writes)
+          headers:
+            Allow:
+              schema:
+                type: string
+                const: GET
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request exceeds the configured body limit; may be rejected by ingress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+            text/plain:
+              schema:
+                type: string
+        '431':
+          description: Headers exceed the configured limit; may be rejected by ingress before routing
+          content:
+            text/plain:
+              schema:
+                type: string
+        '503':
+          description: Service unavailable, unready or at bounded capacity
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Unexpected sanitized application error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  headers:
+    NoStore:
+      description: Prevent caching of current status and failures
+      schema:
+        type: string
+        const: no-store
+  responses:
+    BadRequest:
+      description: Invalid request, including unexpected query or body; generic failure
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    ReadyStatus:
+      type: object
+      additionalProperties: false
+      required: [application, version, status]
+      properties:
+        application:
+          type: string
+          const: Black Tiger Martial Arts Tracker
+        version:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: Identifiable candidate version from immutable build metadata; full provenance retained for reviewer.
+        status:
+          type: string
+          const: ready
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [bad_request, method_not_allowed, request_too_large, unavailable, internal_error]
+        message:
+          type: string
+          maxLength: 120
+          description: Bounded, generic message without paths, credentials, stack traces or private payloads.

@@ -17,13 +17,13 @@ individual requirement rows remain Draft. The maintainer explicitly approved the
 R001–R012 feature scopes, priorities and hard dependencies on 2026-12-16. All features are P0
 because they deliver required first-release capabilities or necessary foundations.
 The dependency graph controls sequencing. Each feature must pass its applicable gates.
-No integrated application capability is present. R001 has a specification with confirmed clarifications.
+No integrated application capability is present. R001 has an approved specification with confirmed clarifications and a proposed implementation plan.
 
 ## Feature Registry
 
 | ID | Feature | Priority | Dependencies | Status | Spec Directory | Integration Revision |
 | --- | --- | --- | --- | --- | --- | --- |
-| R001 | Secure application foundation | P0 | — | Specifying | [specs/001-secure-application-foundation](../specs/001-secure-application-foundation/spec.md) | — |
+| R001 | Secure application foundation | P0 | — | Planning | [specs/001-secure-application-foundation](../specs/001-secure-application-foundation/spec.md) | — |
 | R002 | Local accounts and authorization foundation | P0 | R001 | Approved | — | — |
 | R003 | Style curricula and membership | P0 | R002 | Approved | — | — |
 | R004 | Configurable progression standards and revisions | P0 | R003 | Approved | — | — |
@@ -99,7 +99,7 @@ scope and acceptance outcomes rather than implementation tasks.
 - **Threats to address.** TH-001, TH-008, TH-018 (active server disk), TH-022, TH-023, TH-024, TH-025, TH-026, TH-027 in the applicable feature scope. R011 retains responsibility for the USB backup and recovery boundary under TH-018.
 - **Acceptance outcomes.** An identifiable first-release foundation candidate runs in an authorized Ubuntu Docker test environment. The ready browser shell is usable within five seconds of fresh navigation with and without internet access. Controlled synthetic persistence survives container replacement, remains protected from removed-disk access, and is accessible after authorized offline local unlocking following a server reboot. A fresh app has no curriculum or practice data. See the feature specification for complete acceptance scenarios.
 - **Open decisions and coordination.** OQ-02/03/05; TM-D01/05/07/08. Resolve framework/runtime and deployment choices, applicable approved engineering controls, Spec Kit gate alignment, and CI enforcement. Release authorization remains separate.
-- **Spec directory and evidence.** [Specification](../specs/001-secure-application-foundation/spec.md) and [requirements quality checklist](../specs/001-secure-application-foundation/checklists/requirements.md) on `feature/001-secure-application-foundation`. The specification was marked Approved before clarification. Maintainer-confirmed clarification decisions are recorded in the spec, including active storage protection and offline local unlock. Planning and all execution evidence remain pending.
+- **Spec directory and evidence.** [Approved specification](../specs/001-secure-application-foundation/spec.md), [requirements quality checklist](../specs/001-secure-application-foundation/checklists/requirements.md), [proposed plan](../specs/001-secure-application-foundation/plan.md) and [validation index](../specs/001-secure-application-foundation/validation.md) on `feature/001-secure-application-foundation`. Phase 0 research and Phase 1 design artifacts complete. G02 final approval, task generation/analysis and execution evidence remain pending.
 
 ### R002 — Local accounts and authorization foundation
 
@@ -334,7 +334,7 @@ flowchart TD
 | Approved R001–R012 hard dependencies | Acyclic; separate curriculum, rules, practice, form progress, assessment, promotion and recovery boundaries | Architecture decisions and shared contracts must be verified during G02 |
 | Static validation | Read-only Python structural check returned 0 for registry IDs/statuses, 28 bidirectional requirement mappings, threat coverage, dependency ordering, diagram edges and relative file links. `git diff --check` returned 0. | Mermaid rendering and implementation tests remain pending |
 | First-release acceptance scenarios | Allocated across feature outcomes plus integrated release milestone | No application candidate or acceptance execution evidence |
-| Working tree | Evidence revision above inspected on `main`; R001 selected on `feature/001-secure-application-foundation` at the same base revision | R001 is Specifying. R002–R012 remain Approved. No integration revisions recorded. |
+| Working tree | Evidence revision above inspected on `main`; R001 selected on `feature/001-secure-application-foundation`, approved spec committed at `ab9b6cd` | R001 is Planning. R002–R012 remain Approved. No integration revisions recorded. |
 
 ## Change History
 
@@ -345,3 +345,4 @@ flowchart TD
 | 2026-12-16 | R001 | Approved → Ready → Specifying | Selection-readiness assessment verified SPECIFY prerequisites. Maintainer invoked `$speckit-specify for R001`. Draft specification created at the recorded base revision. G01 approval remains pending. |
 | 2026-12-16 | R001 | Clarification completed within Specifying | Specification status was Approved when clarification began. Maintainer confirmed the trusted LAN boundary, offline restart, explicit first-time storage initialization, Firefox acceptance and local health/log review. Requirements-quality checklist revalidated. Planning remains pending. |
 | 2026-12-16 | R001 | Second clarification completed within Specifying | Maintainer confirmed removed-disk data protection, offline manual local unlock after a full server reboot and a five-second ready-shell navigation limit. Active server disk protection under TH-018 is assigned to R001. R011 retains USB backup and recovery scope. |
+| 2026-12-16 | R001 | Specifying → Planning | Maintainer invoked `$speckit-plan` after the approved specification was committed (`ab9b6cd`). Phase 0 research and Phase 1 design produced candidate architecture, threat/design review and validation strategy. Proposed ADR-006/settings, task/analysis and final G02 decision remain pending. |
