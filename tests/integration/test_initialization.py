@@ -29,3 +29,14 @@ def test_concurrent_init_one_winner(tmp_path: Path) -> None:
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sum(pool.map(lambda _: attempt(), range(2))) == 1
     validate_store(cfg)
+
+
+def test_unprotected_maintenance_lock_cannot_initialize_store(tmp_path: Path) -> None:
+    from martial_arts_tracker.db import StorageError
+
+    cfg = Config(tmp_path, "cdbd829b-2578-4fe4-8d30-1b3d26cb984b", "172.31.80.2", "test")
+    lock = tmp_path / ".maintenance.lock"
+    lock.touch(mode=0o644)
+    with pytest.raises(StorageError, match="invalid maintenance lock"):
+        initialize(cfg)
+    assert not cfg.database.exists()

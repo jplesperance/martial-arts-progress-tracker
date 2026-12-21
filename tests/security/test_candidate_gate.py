@@ -77,3 +77,101 @@ def test_report_hash_binds_actual_evidence(tmp_path) -> None:
     report.write_text("changed")
     with pytest.raises(GateError):
         verify_record(record, tmp_path, "exact")
+
+
+def test_complete_vulnerability_scan_requires_exact_finding_review(tmp_path) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from scripts.build_candidate import digest_file
+    from scripts.verify_candidate import (
+        classify_scan_result,
+        finding_identity,
+        verify_audit_collection,
+        verify_audit_dispositions,
+    )
+
+    now = datetime.now(UTC)
+    scan = tmp_path / "scan.json"
+    scan.write_text('{"synthetic":true}')
+    approval = tmp_path / "review.txt"
+    approval.write_text("synthetic reviewed evidence")
+    record = {
+        "candidate": "exact",
+        "outcome": "FAIL",
+        "exit_status": 1,
+        "command": ["test"],
+        "tool_version": "fixture",
+        "scope": "scan-runtime",
+        "report": scan.name,
+        "sha256": digest_file(scan),
+        "ended_at": (now - timedelta(seconds=5)).isoformat(),
+    }
+    finding = finding_identity("CVE-test", "example", "1.0", "runtime", "HIGH")
+    classify_scan_result(record, [finding])
+    assert record["outcome"] == "REVIEW_REQUIRED"
+    assert record["exit_status"] == 1
+    verify_audit_collection(record, tmp_path, "exact")
+    with pytest.raises(GateError):
+        verify_audit_dispositions(record, [], tmp_path, "exact")
+    review = {
+        "id": finding["id"],
+        "candidate": "exact",
+        "scope": "scan-runtime",
+        "scan_sha256": record["sha256"],
+        "reviewer": "synthetic",
+        "justification": "synthetic upstream applicability evidence",
+        "reviewed_at": (now - timedelta(seconds=1)).isoformat(),
+        "classification": "not_applicable",
+        "evidence_report": approval.name,
+        "evidence_sha256": digest_file(approval),
+    }
+    verify_audit_dispositions(record, [review], tmp_path, "exact")
+    with pytest.raises(GateError):
+        verify_audit_dispositions(record, [{**review, "scan_sha256": "other"}], tmp_path, "exact")
+    with pytest.raises(GateError):
+        verify_audit_dispositions(
+            record, [{**review, "classification": "unresolved"}], tmp_path, "exact"
+        )
+    with pytest.raises(GateError):
+        classify_scan_result({**record, "exit_status": 2}, [finding])
+    accepted = {
+        **review,
+        "classification": "risk_accepted",
+        "severity": "high",
+        "discovered_at": (now - timedelta(days=1)).isoformat(),
+        "disposition": {
+            "candidate": "exact",
+            "approved": True,
+            "owner": "synthetic-owner",
+            "reviewer": "synthetic-reviewer",
+            "approved_by": "synthetic-maintainer",
+            "justification": "synthetic justification",
+            "compensating_controls": "synthetic controls",
+            "remediation_plan": "synthetic plan",
+            "approved_at": (now - timedelta(seconds=1)).isoformat(),
+            "expires_at": (now + timedelta(days=2)).isoformat(),
+            "remediation_due": (now + timedelta(days=1)).isoformat(),
+            "approval_report": approval.name,
+            "approval_sha256": digest_file(approval),
+        },
+    }
+    verify_audit_dispositions(record, [accepted], tmp_path, "exact")
+    for key, value in (
+        ("severity", "medium"),
+        ("discovered_at", now.isoformat()),
+        ("reviewed_at", (now - timedelta(days=1)).isoformat()),
+    ):
+        with pytest.raises(GateError):
+            verify_audit_dispositions(record, [{**accepted, key: value}], tmp_path, "exact")
+    with pytest.raises(GateError):
+        verify_audit_dispositions(record, [accepted, accepted], tmp_path, "exact")
+    for key, value in (
+        ("outcome", "PASS"),
+        ("outcome", "FAIL"),
+        ("candidate", "other"),
+        ("exit_status", 2),
+        ("findings", []),
+        ("command", []),
+    ):
+        with pytest.raises(GateError):
+            verify_audit_collection({**record, key: value}, tmp_path, "exact")

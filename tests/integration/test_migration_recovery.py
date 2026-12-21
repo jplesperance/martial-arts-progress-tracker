@@ -60,3 +60,19 @@ def test_operator_recovery_validates_copy_and_preserves_damaged_store(app_config
     assert read_marker(app_config, "marker") == ("marker", "synthetic")
     with pytest.raises(db.StorageError):
         db.restore_recovery(app_config, "../unsafe")
+
+
+def test_missing_store_recovery_and_sidecar_denial(app_config) -> None:
+    recovery = db.migrate(app_config)
+    original = app_config.database.read_bytes()
+    sidecar = app_config.database.with_name(app_config.database.name + "-wal")
+    sidecar.write_bytes(b"synthetic interrupted transaction")
+    with pytest.raises(db.StorageError, match="sidecars"):
+        db.restore_recovery(app_config, recovery.name)
+    assert app_config.database.read_bytes() == original
+    assert sidecar.read_bytes() == b"synthetic interrupted transaction"
+    sidecar.unlink()
+    app_config.database.unlink()
+    assert db.restore_recovery(app_config, recovery.name) is None
+    assert app_config.database.read_bytes() == original
+    db.validate_store(app_config)

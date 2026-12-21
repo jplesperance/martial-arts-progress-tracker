@@ -1,6 +1,7 @@
 """Verify frozen candidate evidence and run independent current advisory checks."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -149,6 +150,22 @@ def check_disposition(
 
 
 def check_image_report(scan: dict[str, Any], sbom: dict[str, Any], identifier: str) -> None:
+    if image_findings(scan, identifier):
+        raise GateError("image scan found vulnerabilities")
+    check_sbom_report(sbom)
+
+
+def finding_identity(
+    advisory: str, package: str, version: str, target: str, severity: str
+) -> dict[str, str]:
+    if not all((advisory, package, version, target)):
+        raise GateError("incomplete vulnerability identification")
+    identity = {"advisory": advisory, "package": package, "version": version, "target": target}
+    digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    return {"id": digest, **identity, "severity": severity.lower()}
+
+
+def image_findings(scan: dict[str, Any], identifier: str) -> list[dict[str, str]]:
     if (
         scan.get("Metadata", {}).get("ImageID") != identifier
         or scan.get("ArtifactType") != "container_image"
@@ -156,10 +173,25 @@ def check_image_report(scan: dict[str, Any], sbom: dict[str, Any], identifier: s
         raise GateError("image scan does not identify the exact image")
     if not isinstance(scan.get("Results"), list):
         raise GateError("image scan scope unavailable")
-    if any(
-        result.get("Vulnerabilities") or result.get("Secrets") for result in scan.get("Results", [])
-    ):
-        raise GateError("image scan found vulnerabilities or secrets")
+    if any(result.get("Secrets") for result in scan["Results"]):
+        raise GateError("image scan found secrets")
+    os_metadata = scan["Metadata"].get("OS") or {}
+    if os_metadata.get("EOSL") or os_metadata.get("Eosl"):
+        raise GateError("image operating system reached end of support")
+    return [
+        finding_identity(
+            v["VulnerabilityID"],
+            v["PkgName"],
+            v["InstalledVersion"],
+            result["Target"],
+            v.get("Severity", "unknown"),
+        )
+        for result in scan["Results"]
+        for v in (result.get("Vulnerabilities") or [])
+    ]
+
+
+def check_sbom_report(sbom: dict[str, Any]) -> None:
     if (
         sbom.get("bomFormat") != "CycloneDX"
         or not sbom.get("metadata", {}).get("component")
@@ -230,14 +262,109 @@ def execute(
 
 
 def check_python_audit(report: dict[str, Any], expected: dict[str, str]) -> None:
+    if python_findings(report, expected):
+        raise GateError("Python vulnerabilities reported")
+
+
+def python_findings(report: dict[str, Any], expected: dict[str, str]) -> list[dict[str, str]]:
     dependencies = report["dependencies"]
     observed = {}
+    findings = []
     for dependency in dependencies:
-        if dependency.get("skip_reason") or dependency.get("vulns") != []:
-            raise GateError("Python audit skipped dependency or reported vulnerability")
-        observed[canonicalize_name(dependency["name"])] = dependency["version"]
+        if dependency.get("skip_reason") or not isinstance(dependency.get("vulns"), list):
+            raise GateError("Python audit skipped dependency or lacks vulnerability data")
+        name = canonicalize_name(dependency["name"])
+        version = dependency["version"]
+        observed[name] = version
+        for vulnerability in dependency["vulns"]:
+            # pip-audit's PyPI report does not provide a severity classification.
+            findings.append(finding_identity(vulnerability["id"], name, version, "pypi", "unknown"))
     if observed != expected or len(dependencies) != len(expected):
         raise GateError("Python audit graph mismatch")
+    return findings
+
+
+def npm_findings(report: dict[str, Any], expected_count: int) -> list[dict[str, str]]:
+    metadata = report["metadata"]
+    vulnerabilities = report["vulnerabilities"]
+    if metadata["dependencies"]["total"] != expected_count or metadata["vulnerabilities"][
+        "total"
+    ] != len(vulnerabilities):
+        raise GateError("npm audit graph or finding count mismatch")
+    findings = []
+    for name, vulnerability in vulnerabilities.items():
+        # npm aggregates direct and transitive advisories by affected package.
+        # Bind the review to the exact report and its reported affected range.
+        findings.append(
+            finding_identity(
+                f"npm:{name}", name, vulnerability["range"], "npm-lock", vulnerability["severity"]
+            )
+        )
+    return findings
+
+
+def classify_scan_result(record: dict[str, Any], findings: list[dict[str, str]]) -> None:
+    if len({entry["id"] for entry in findings}) != len(findings):
+        raise GateError("duplicate finding identity")
+    record["findings"] = findings
+    if record["exit_status"] == 0 and not findings:
+        record["outcome"] = "PASS"
+    elif record["exit_status"] == 1 and findings:
+        record["outcome"] = "REVIEW_REQUIRED"
+    else:
+        raise GateError("scanner execution status inconsistent with findings")
+
+
+def verify_audit_collection(record: dict[str, Any], directory: Path, candidate: str) -> None:
+    if record.get("outcome") == "PASS":
+        if record.get("findings") != []:
+            raise GateError("audit pass contains unresolved findings")
+        verify_record(record, directory, candidate)
+        return
+    if (
+        record.get("outcome") != "REVIEW_REQUIRED"
+        or record.get("candidate") != candidate
+        or type(record.get("exit_status")) is not int
+        or record["exit_status"] != 1
+        or not record.get("findings")
+    ):
+        raise GateError("audit execution failed or evidence is incomplete")
+    if not record.get("command") or not record.get("tool_version") or not record.get("scope"):
+        raise GateError("missing audit command, tool or scope")
+    report_path(directory, record["report"], record["sha256"])
+
+
+def verify_audit_dispositions(
+    record: dict[str, Any], dispositions: list[dict[str, Any]], review_dir: Path, candidate: str
+) -> None:
+    findings = {finding["id"]: finding for finding in record["findings"]}
+    reviewed = {entry["id"]: entry for entry in dispositions}
+    if reviewed.keys() != findings.keys() or len(reviewed) != len(dispositions):
+        raise GateError("missing or duplicate finding-specific review")
+    now = datetime.now(UTC)
+    for key, finding in findings.items():
+        entry = reviewed[key]
+        if (
+            entry.get("candidate") != candidate
+            or entry.get("scope") != record["scope"]
+            or entry.get("scan_sha256") != record["sha256"]
+            or not entry.get("reviewer")
+            or not entry.get("justification")
+        ):
+            raise GateError("finding review does not bind exact candidate and scanner report")
+        if not timestamp(record["ended_at"]) <= timestamp(entry["reviewed_at"]) <= now:
+            raise GateError("finding review predates scanner evidence or is in the future")
+        report_path(review_dir, entry["evidence_report"], entry["evidence_sha256"])
+        classification = entry.get("classification")
+        if classification == "not_applicable":
+            continue
+        if classification != "risk_accepted":
+            raise GateError("applicable vulnerability unresolved")
+        if finding["severity"] != "unknown" and entry.get("severity") != finding["severity"]:
+            raise GateError("finding severity differs from scanner")
+        if timestamp(entry["discovered_at"]) > timestamp(record["ended_at"]):
+            raise GateError("finding discovery time postdates scanner finding")
+        check_disposition(entry, review_dir, candidate, now)
 
 
 def candidate_identity(
@@ -281,7 +408,7 @@ def candidate_identity(
     return data, digest_file(path)
 
 
-def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> None:
+def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
     data, candidate = candidate_identity(root, candidate_path)
     started = datetime.now(UTC)
     env = dict(os.environ)
@@ -369,7 +496,7 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> None:
         )
         result.update(
             source="https://pypi.org",
-            live=result["outcome"] == "PASS",
+            live=result["exit_status"] in (0, 1),
             retrieved_at=result["ended_at"],
         )
         try:
@@ -386,7 +513,7 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> None:
                 )
             if expected != installed:
                 raise GateError("installed Python graph mismatch")
-            check_python_audit(read_json(report), expected)
+            classify_scan_result(result, python_findings(read_json(report), expected))
             check_freshness(result, started, datetime.now(UTC))
         except (GateError, BuildError, OSError, ValueError, KeyError, TypeError):
             result["outcome"] = "FAIL"
@@ -421,18 +548,17 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> None:
     )
     npm_report.update(
         source="https://registry.npmjs.org",
-        live=npm_report["outcome"] == "PASS",
+        live=npm_report["exit_status"] in (0, 1),
         retrieved_at=npm_report["ended_at"],
     )
     try:
-        npm_metadata = read_json(directory / "npm-audit.json")["metadata"]
-        if npm_metadata["vulnerabilities"]["total"] != 0:
-            raise GateError("npm vulnerabilities reported")
-        if (
-            npm_metadata["dependencies"]["total"]
-            != len(read_json(root / "frontend/package-lock.json")["packages"]) - 1
-        ):
-            raise GateError("npm audit graph scope differs from full lock")
+        classify_scan_result(
+            npm_report,
+            npm_findings(
+                read_json(directory / "npm-audit.json"),
+                len(read_json(root / "frontend/package-lock.json")["packages"]) - 1,
+            ),
+        )
         if npm_tree(read_json(directory / "npm-inventory.json")) != npm_tree(
             read_json(candidate_path.parent / "frontend-packages.json")
         ):
@@ -519,9 +645,14 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> None:
             output=True,
         )
         try:
-            check_image_report(read_json(scan), read_json(sbom), identifier)
+            classify_scan_result(
+                records[f"scan-{key}"], image_findings(read_json(scan), identifier)
+            )
         except (GateError, OSError, ValueError, KeyError, TypeError):
             records[f"scan-{key}"]["outcome"] = "FAIL"
+        try:
+            check_sbom_report(read_json(sbom))
+        except (GateError, OSError, ValueError, KeyError, TypeError):
             records[f"sbom-{key}"]["outcome"] = "FAIL"
     ended = datetime.now(UTC)
     write_report(
@@ -547,9 +678,13 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> None:
         "npm-signatures",
         "trivy-db",
     } | {f"{kind}-{key}" for kind in ("scan", "sbom") for key in images}
-    require_results(required, records, candidate)
+    if not required <= records.keys():
+        raise GateError("required audit scope missing")
     for key in required:
-        verify_record(records[key], directory, candidate)
+        verify_audit_collection(records[key], directory, candidate)
+        if key == "trivy-db" and records[key]["outcome"] != "PASS":
+            raise GateError("vulnerability database retrieval failed")
+    return any(record["outcome"] == "REVIEW_REQUIRED" for record in records.values())
 
 
 def aggregate(candidate_path: Path, audit_dir: Path, review_dir: Path, gate: str) -> None:
@@ -584,15 +719,14 @@ def aggregate(candidate_path: Path, audit_dir: Path, review_dir: Path, gate: str
         "npm-signatures",
         "trivy-db",
     } | {f"{kind}-{key}" for kind in ("scan", "sbom") for key in image_keys}
-    require_results(required, results, candidate)
+    if not required <= results.keys():
+        raise GateError("required audit scope missing")
     for key in ("python-runtime", "python-dev", "npm-audit", "trivy-db"):
         check_freshness(results[key], started, ended)
         if "expires_at" in results[key] and timestamp(results[key]["expires_at"]) <= datetime.now(
             UTC
         ):
             raise GateError("advisory data expired before gate decision")
-    for key in required:
-        verify_record(results[key], audit_dir, candidate)
     reviews = read_json(review_dir / "review-index.json")
     if (
         reviews["gate"] != gate
@@ -605,6 +739,15 @@ def aggregate(candidate_path: Path, audit_dir: Path, review_dir: Path, gate: str
         or reviews.get("gate_run_attempt") != index["run_attempt"]
     ):
         raise GateError("review gate-run mismatch")
+    dispositions = reviews.get("audit_dispositions", {})
+    pending = {key for key in required if results[key].get("outcome") == "REVIEW_REQUIRED"}
+    if set(dispositions) != pending:
+        raise GateError("review does not cover exactly the outstanding audit findings")
+    for key in required:
+        record = results[key]
+        verify_audit_collection(record, audit_dir, candidate)
+        if key in pending:
+            verify_audit_dispositions(record, dispositions[key], review_dir, candidate)
     require_results(MANUAL_SCOPES, reviews["results"], candidate)
     for key in MANUAL_SCOPES:
         record = reviews["results"][key]
@@ -630,7 +773,11 @@ def main() -> int:
         if args.operation == "audit":
             if any(directory.iterdir()):
                 raise GateError("fresh empty evidence directory required")
-            audit(Path.cwd(), args.candidate.resolve(), directory, args.gate)
+            if audit(Path.cwd(), args.candidate.resolve(), directory, args.gate):
+                print(
+                    "Audit collection complete; finding-specific review required before the gate can pass"
+                )
+                return 0
         else:
             if args.review_dir is None:
                 raise GateError("actual reviewed isolated candidate evidence required")

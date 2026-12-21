@@ -92,3 +92,62 @@ def test_required_suite_result_rejects_skips_and_empty_collection(tmp_path: Path
     xml.write_text('<!DOCTYPE testsuite><testsuite tests="1" />')
     with pytest.raises(CoverageError):
         check_test_results(xml, frontend)
+
+
+def test_coverage_command_enforces_full_scope_and_reports(tmp_path, monkeypatch) -> None:
+    import json
+    import sys
+
+    from scripts.check_coverage import CRITICAL, main
+
+    monkeypatch.chdir(tmp_path)
+    python_sources = ["src/martial_arts_tracker", "migrations", "scripts"]
+    for file in CRITICAL:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    frontend = Path("frontend/src/App.tsx")
+    frontend.parent.mkdir(parents=True)
+    frontend.touch()
+    python_report = {
+        "meta": {"branch_coverage": True},
+        "files": {str(file): counts() for file in CRITICAL},
+    }
+    Path("python.json").write_text(json.dumps(python_report))
+    Path("tests.xml").write_text('<testsuite tests="1" />')
+    Path("frontend-tests.json").write_text(
+        json.dumps({"numTotalTests": 1, "numPassedTests": 1, "success": True})
+    )
+    Path("frontend.json").write_text(
+        json.dumps(
+            {
+                str(frontend): {
+                    "statementMap": {"0": {"start": {"line": 1}}},
+                    "s": {"0": 1},
+                    "fnMap": {"0": {}},
+                    "f": {"0": 1},
+                    "branchMap": {"0": {}},
+                    "b": {"0": [1, 1]},
+                }
+            }
+        )
+    )
+    args = [
+        "check_coverage",
+        "--report",
+        "python.json",
+        "--pytest-report",
+        "tests.xml",
+        "--frontend-test-report",
+        "frontend-tests.json",
+        "--frontend-report",
+        "frontend.json",
+    ]
+    full_scope = args + [item for source in python_sources for item in ("--source", source)]
+    monkeypatch.setattr(sys, "argv", full_scope)
+    assert main() == 0
+    monkeypatch.setattr(sys, "argv", full_scope[:-2])
+    assert main() == 1
+    monkeypatch.setattr(sys, "argv", full_scope)
+    python_report["files"].pop(str(next(iter(CRITICAL))))
+    Path("python.json").write_text(json.dumps(python_report))
+    assert main() == 1

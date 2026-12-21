@@ -59,9 +59,9 @@ also records successful current live source retrieval (`live`, `source`,
 `retrieved_at` and source update/expiry metadata where available). A reviewed
 finding disposition includes individual finding ID and severity, discovery date,
 candidate, owner/reviewer/approver, explicit approval evidence digest, dated
-compensating controls, justification, remediation plan/due date and expiry. The
-verifier refuses missing or expired dispositions and unsuccessful automated audits.
-An applicable security finding cannot be waived by changing a scanner result.
+compensating controls, justification, remediation plan/due date and expiry. The verifier refuses missing or expired dispositions and unsuccessful audit executions. A complete scanner run with reported vulnerabilities is recorded as `REVIEW_REQUIRED`, retaining its actual exit status and exact finding identities. Audit collection can finish successfully in that state; the aggregate readiness check remains blocked until the protected review artifact contains exactly the required individual dispositions. SBOM validation remains independently recorded.
+
+The review index includes `audit_dispositions`, keyed by the outstanding scanner scope, with one entry per recorded finding ID. Each entry includes the candidate, scope, scanner report SHA-256, reviewer, review UTC date, justification, classification (`not_applicable` with reviewed evidence, or `risk_accepted` with explicitly approved controls), and an evidence report basename and SHA-256. Accepted-risk entries also include the severity (reviewed classification evidence if initially unknown), original discovery date, and the explicit dated disposition fields above. Findings, scan exit status, report hash and candidate identity must never be rewritten to manufacture a pass. Secret findings, end-of-support images, incomplete scans, stale data and failed scanner execution continue to block automatically.
 
 The required host/Firefox evidence must cover the exact current artifacts and
 all required scenarios. The automated coverage job exercises locally available

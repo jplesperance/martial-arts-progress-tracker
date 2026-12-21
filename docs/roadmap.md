@@ -17,7 +17,7 @@ individual requirement rows remain Draft. The maintainer explicitly approved the
 R001–R012 feature scopes, priorities and hard dependencies on 2026-12-16. All features are P0
 because they deliver required first-release capabilities or necessary foundations.
 The dependency graph controls sequencing. Each feature must pass its applicable gates.
-No integrated application capability is present. R001 has an approved specification, implementation plan, G02 decision and IMPLEMENT-entry preflight; implementation has not begun.
+No integrated application capability is present. R001 has an approved specification, implementation plan and G02 decision and is Implementing. The isolated reference guest is available; G03 remains blocked by outstanding acceptance, coverage and security review evidence. See the [R001 validation record](../specs/001-secure-application-foundation/validation.md).
 
 ## Feature Registry
 

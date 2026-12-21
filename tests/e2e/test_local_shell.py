@@ -3,6 +3,7 @@ import time
 
 import pytest
 from selenium import webdriver
+from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support.ui import WebDriverWait
@@ -26,7 +27,7 @@ def test_ready_shell(candidate_url: str) -> None:
         with webdriver.Firefox(options=options, service=Service(driver_path)) as driver:
             started = time.monotonic()
             driver.get(candidate_url)
-            WebDriverWait(driver, 5).until(
+            WebDriverWait(driver, 5, ignored_exceptions=(StaleElementReferenceException,)).until(
                 lambda browser: (
                     browser.find_element("css selector", "[role=status]").text == "Ready"
                 )

@@ -34,7 +34,8 @@ and duplicates. Do not pass credentials through environment variables.
 Configure a stable local A and AAAA record for `tracker.home.arpa` pointing to the
 approved LAN addresses. Caddy uses its own protected local browser CA in the
 proxy-only volume, offline. Verify its root fingerprint out of band and install
-only the public root in an approved Firefox test profile. Never bypass trust
+only the public root in an approved Firefox test profile. Caddy's automatic
+trust-store installation is disabled. Never bypass trust
 warnings.
 
 For internal service mTLS, provision separate dedicated internal server and

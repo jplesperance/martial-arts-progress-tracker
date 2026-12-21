@@ -43,3 +43,25 @@ def test_all_emitted_responses_are_protected(client: TestClient) -> None:
             assert directive in response.headers["content-security-policy"]
         if response.status_code >= 400:
             assert response.headers["cache-control"] == "no-store"
+
+
+def test_missing_shell_and_symlinked_manifest_asset_are_safe_failures(
+    client: TestClient, static_assets
+) -> None:
+    shell = static_assets / "index.html"
+    shell.unlink()
+    for method in ("GET", "HEAD"):
+        result = client.request(method, "/")
+        assert result.status_code == 503
+        assert result.headers["cache-control"] == "no-store"
+        if method == "HEAD":
+            assert result.content == b""
+    asset = static_assets / "assets/index-12345678.js"
+    asset.unlink()
+    secret = static_assets.parent / "synthetic-private.txt"
+    secret.write_text("synthetic private value")
+    asset.symlink_to(secret)
+    result = client.get("/assets/index-12345678.js")
+    assert result.status_code == 404
+    assert result.headers["cache-control"] == "no-store"
+    assert "synthetic private value" not in result.text

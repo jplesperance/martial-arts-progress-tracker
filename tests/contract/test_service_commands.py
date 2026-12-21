@@ -51,3 +51,65 @@ def test_serve_requires_client_certificate_and_disables_forwarding(app_config, t
         assert settings["port"] == 8000
         assert settings["workers"] == 1
         server.return_value.run.assert_called_once()
+
+
+def test_tls_files_require_private_owned_regular_files(tmp_path, monkeypatch) -> None:
+    import pytest
+
+    from martial_arts_tracker.__main__ import tls_file
+    from martial_arts_tracker.config import ConfigError
+
+    monkeypatch.setenv("R001_TLS_DIR", str(tmp_path))
+    tmp_path.chmod(0o700)
+    key = tmp_path / "probe.key"
+    key.write_text("synthetic fixture")
+    key.chmod(0o600)
+    assert tls_file("probe.key", private=True) == key
+    key.chmod(0o644)
+    with pytest.raises(ConfigError):
+        tls_file("probe.key", private=True)
+    key.unlink()
+    other = tmp_path / "other"
+    other.touch()
+    key.symlink_to(other)
+    with pytest.raises(ConfigError):
+        tls_file("probe.key", private=True)
+    with pytest.raises(ConfigError):
+        tls_file("missing")
+    monkeypatch.setenv("R001_TLS_DIR", "relative")
+    with pytest.raises(ConfigError):
+        tls_file("probe.key", private=True)
+    monkeypatch.setenv("R001_TLS_DIR", str(tmp_path))
+    tmp_path.chmod(0o755)
+    with pytest.raises(ConfigError):
+        tls_file("probe.key", private=True)
+
+
+def test_probe_rejects_oversized_invalid_and_unreachable_status(app_config, tmp_path) -> None:
+    with (
+        patch("martial_arts_tracker.__main__.tls_file", return_value=tmp_path / "fixture"),
+        patch("martial_arts_tracker.__main__.ssl.create_default_context"),
+        patch("martial_arts_tracker.__main__.http.client.HTTPSConnection") as https,
+    ):
+        response = https.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b"x" * 1024
+        assert check(app_config) == 1
+        response.read.return_value = b"not JSON"
+        assert check(app_config) == 1
+        https.return_value.request.side_effect = OSError("unreachable")
+        assert check(app_config) == 1
+        assert https.return_value.close.call_count == 3
+
+
+def test_operator_service_and_migration_fail_closed_on_storage_error(
+    app_config, monkeypatch
+) -> None:
+    from martial_arts_tracker.config import Config
+    from martial_arts_tracker.db import StorageError
+
+    monkeypatch.setattr(Config, "from_environment", lambda: app_config)
+    with patch("martial_arts_tracker.__main__.serve", side_effect=StorageError("synthetic")):
+        assert main(["serve"]) == 1
+    with patch("martial_arts_tracker.__main__.migrate", side_effect=StorageError("synthetic")):
+        assert main(["migrate"]) == 1

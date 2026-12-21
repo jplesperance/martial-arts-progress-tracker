@@ -35,3 +35,36 @@ def test_initial_revision_and_constraints(config: Config) -> None:
         ).fetchall() == [("alembic_version",), ("installation",)]
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("INSERT INTO installation VALUES (?, ?, ?)", (2, IDENTITY, "x"))
+
+
+def test_alembic_comparison_is_existing_only(app_config, monkeypatch) -> None:
+    from alembic import command
+    from alembic.config import Config as AlembicConfig
+
+    monkeypatch.setenv("R001_DATA_DIR", str(app_config.data_dir))
+    monkeypatch.setenv("R001_INSTALLATION_ID", app_config.installation_id)
+    monkeypatch.setenv("R001_PROXY_PEER", app_config.proxy_peer)
+    monkeypatch.setenv("R001_BUILD_VERSION", app_config.version)
+    config = AlembicConfig("alembic.ini")
+    before = app_config.database.read_bytes()
+    command.check(config)
+    assert app_config.database.read_bytes() == before
+    with pytest.raises(RuntimeError, match="offline migrations"):
+        command.upgrade(config, "head", sql=True)
+    app_config.database.unlink()
+    with pytest.raises(RuntimeError):
+        command.check(config)
+    assert not app_config.database.exists()
+
+
+def test_wrong_journal_mode_and_non_utc_timestamp_fail_validation(app_config) -> None:
+    from martial_arts_tracker.db import StorageError
+
+    with closing(sqlite3.connect(app_config.database)) as conn, conn:
+        conn.execute("UPDATE installation SET initialized_at = ?", ("2026-12-21T12:00:00+01:00",))
+    with pytest.raises(StorageError, match="timestamp"):
+        validate_store(app_config)
+    with closing(sqlite3.connect(app_config.database)) as conn:
+        assert conn.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+    with pytest.raises(StorageError, match="journal mode"):
+        validate_store(app_config)

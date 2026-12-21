@@ -67,3 +67,67 @@ def test_unpinned_dockerfile_and_missing_base_rejected() -> None:
     manifest["images"].pop("caddy")
     with pytest.raises(BuildError):
         image_references(manifest, dockerfile)
+
+
+def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeypatch) -> None:
+    import json
+    import sys
+
+    from scripts import build_candidate as builder
+
+    root = tmp_path / "source"
+    for folder in ("frontend", "deploy"):
+        (root / folder).mkdir(parents=True)
+    manifest = json.loads(Path("deploy/toolchain.lock.json").read_text())
+    manifest["bootstrap"]["python"]["version"] = sys.version.split()[0]
+    (root / "deploy/toolchain.lock.json").write_text(json.dumps(manifest))
+    (root / "Dockerfile").write_text(Path("Dockerfile").read_text())
+    (root / "compose.yaml").write_text("services: {}")
+    (root / "uv.lock").write_text("test fixture")
+    (root / "frontend/package-lock.json").write_text(
+        '{"packages":{"":{},"node_modules/example":{"version":"1"}}}'
+    )
+    inputs = {
+        str(p.relative_to(root)): builder.digest_file(p) for p in root.rglob("*") if p.is_file()
+    }
+    revision = "a" * 40
+    monkeypatch.setattr(builder, "clean_source", lambda path: (revision, inputs))
+    monkeypatch.setattr(builder, "image_id", lambda root, reference: "sha256:" + "1" * 64)
+    commands = []
+
+    def fake_run(args, cwd):
+        assert cwd == root
+        commands.append(args)
+        if args == ["uv", "--version"]:
+            return "uv " + manifest["bootstrap"]["uv"]["version"]
+        if args[:2] == ["docker", "version"]:
+            return "29.10.2"
+        if args == ["docker", "buildx", "version"]:
+            return "buildx fixture"
+        if args[:3] == ["docker", "buildx", "build"]:
+            assert "--no-cache" in args
+            Path(args[args.index("--metadata-file") + 1]).write_text("{}")
+        if args[:2] == ["docker", "run"]:
+            assert "--network" in args and "none" in args and "--read-only" in args
+            return (
+                '{"dependencies":{"example":{"version":"1"}}}'
+                if "npm" in args
+                else '{"example":"1"}'
+            )
+        if args[:2] == ["uv", "export"]:
+            Path(args[args.index("-o") + 1]).write_text("example==1\n")
+        if args[:2] == ["docker", "save"]:
+            Path(args[args.index("--output") + 1]).write_bytes(b"synthetic image archive")
+        return ""
+
+    monkeypatch.setattr(builder, "run", fake_run)
+    evidence = tmp_path / "evidence"
+    evidence.mkdir(mode=0o700)
+    result = builder.build(root, evidence)
+    assert result["revision"] == revision
+    assert set(result["stages"]) == {"frontend-build", "python-build", "runtime"}
+    assert set(result["base_images"]) == {"python", "node", "uv", "caddy"}
+    assert {"app.tar", "proxy.tar", "runtime-requirements.txt"} <= result["reports"].keys()
+    assert len([cmd for cmd in commands if cmd[:3] == ["docker", "buildx", "build"]]) == 3
+    for name, digest in result["reports"].items():
+        assert digest_file(evidence / name) == digest
