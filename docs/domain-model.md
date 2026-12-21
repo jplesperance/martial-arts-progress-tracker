@@ -1,6 +1,6 @@
 # Shared Domain Model
 
-Status: Draft | Owner: TBD | Last reviewed: 2026-12-16
+Status: Approved | Owner: Jesse Lesperance | Last reviewed: 2026-12-16
 
 ## Domain vocabulary
 | Term | Definition | Source | Owner |

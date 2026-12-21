@@ -1,0 +1,114 @@
+services:
+  app:
+    image: ${R001_APP_IMAGE:?approved app image required}
+    pull_policy: never
+    user: "10001:10001"
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 1
+    mem_limit: 256m
+    pids_limit: 64
+    restart: "no"
+    tmpfs:
+      - /tmp:size=8m,mode=0700,uid=10001,gid=10001
+    environment:
+      R001_DATA_DIR: /var/lib/martial-arts-tracker
+      R001_TLS_DIR: /run/r001-tls
+      R001_INSTALLATION_ID: ${R001_INSTALLATION_ID:?installation ID required}
+      R001_PROXY_PEER: ${R001_PROXY_PEER:?approved proxy peer required}
+    volumes:
+      - type: bind
+        source: ${R001_APP_DIR:?app data path required}
+        target: /var/lib/martial-arts-tracker
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${R001_APP_TLS_DIR:?app TLS path required}
+        target: /run/r001-tls
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      backend:
+        ipv4_address: ${R001_APP_PEER:?approved app peer required}
+    logging:
+      driver: journald
+      options:
+        tag: r001-app
+    healthcheck:
+      test: ["CMD", "python", "-m", "martial_arts_tracker", "check"]
+      interval: 10s
+      timeout: 5s
+      retries: 4
+      start_period: 5s
+  proxy:
+    image: ${R001_PROXY_IMAGE:?approved proxy image required}
+    pull_policy: never
+    user: "10002:10002"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 1
+    mem_limit: 256m
+    pids_limit: 64
+    restart: "no"
+    tmpfs:
+      - /tmp:size=8m,mode=0700,uid=10002,gid=10002
+      - /config:size=8m,mode=0700,uid=10002,gid=10002
+    environment:
+      R001_TRUSTED_IPV4: ${R001_TRUSTED_IPV4:?trusted IPv4 prefix required}
+      R001_TRUSTED_IPV6: ${R001_TRUSTED_IPV6:?trusted IPv6 prefix required}
+    ports:
+      - target: 8443
+        published: "443"
+        host_ip: ${R001_HOST_IPV4:?approved IPv4 required}
+        protocol: tcp
+      - target: 8443
+        published: "443"
+        host_ip: ${R001_HOST_IPV6:?approved IPv6 required}
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ./deploy/Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${R001_PROXY_DIR:?proxy CA data required}
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${R001_PROXY_TLS_DIR:?proxy TLS path required}
+        target: /run/r001-tls
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      ingress:
+        ipv4_address: ${R001_PROXY_INGRESS:?approved ingress peer required}
+        ipv6_address: ${R001_PROXY_INGRESS6:?approved IPv6 ingress peer required}
+      backend:
+        ipv4_address: ${R001_PROXY_PEER:?approved proxy peer required}
+    logging:
+      driver: journald
+      options:
+        tag: r001-proxy
+    depends_on:
+      app:
+        condition: service_healthy
+networks:
+  backend:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${R001_BACKEND_SUBNET:?approved backend subnet required}
+  ingress:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: ${R001_INGRESS_SUBNET:?approved ingress subnet required}
+        - subnet: ${R001_INGRESS_SUBNET6:?approved IPv6 ingress subnet required}

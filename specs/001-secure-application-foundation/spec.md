@@ -34,6 +34,10 @@ Those business capabilities have their own approved roadmap scope.
 - Q: After a full home-server reboot, is it acceptable for you to unlock protected application storage locally before the application becomes available? → A: Manual local unlock after a server reboot is acceptable. Normal application restarts work offline once storage is unlocked.
 - Q: What is the maximum acceptable time for the application shell to become usable when you open it on the home network and the service is already ready? → A: At most 5 seconds.
 
+### Session 2026-12-17
+
+- Q: Which network address families must be supported on the trusted LAN? → A: Support trusted-LAN IPv4 and IPv6. Deny guest, untrusted and internet access for both address families. FR-002 remains unchanged.
+
 ## User Scenarios & Testing *(mandatory)*
 
 All three scenarios contribute to R001 acceptance. Priorities define their delivery order

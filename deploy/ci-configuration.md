@@ -1,0 +1,72 @@
+# R001 GitHub Actions candidate verification
+
+The workflows in `.github/workflows/ci.yml` and `.github/workflows/release.yml`
+are locally authored. The repository has no configured remote or verified
+branch protection yet. Actual GitHub settings, statuses, artifact access and
+reviewer approvals remain prerequisites to G04/G05.
+
+## Required repository configuration
+
+On the authorized repository, protect the intended integration branch and merge
+queue with required `python-quality`, `python-tests`, `frontend-quality`,
+`security-static`, `dependency-audit`, `feature-verification` and
+`integration-readiness` results for the exact merge candidate. Retain independent
+required code review and prevent bypass of required checks. The workflow uses the
+event's immutable `github.sha` on both pull requests and merge groups. The
+separate manually dispatched release workflow calls the verification jobs afresh
+with G05 and requires `release-verification` success.
+
+Use a repository and artifact permissions restricted to authorized reviewers.
+Restrict the `r001-isolated-review` and `r001-release-review` environments to
+maintainer-approved reviewers, candidate sources and approved branches. Configure
+`R001_REVIEW_RUN_ID` in the relevant protected environment for the authorized
+review evidence run. Do not provide deployment secrets to pull request jobs.
+Both workflows default to contents read access. Only evidence download requires
+read access to Actions. Review the actual repository protection, evidence access
+and environment settings before any readiness decision.
+
+## Frozen evidence lookup
+
+Use the actual repository's Actions run identified by source SHA, gate, immutable
+run ID and attempt. The `dependency-audit` job uploads
+`r001-candidate-<source-sha>-<run-id>-<attempt>` containing `r001-build/candidate.json`,
+the stage and base image identities, lock and source hashes, app/proxy image
+archives, BuildKit metadata and graph inventories. It also contains
+`r001-audit/audit-index.json` and its command reports. Use the exact artifact's
+provider-issued identity, digest and recorded source SHA when referencing it in
+review, retaining the restricted evidence for the required review period. Review
+security scanner reports before making evidence available. Raw secrets must never
+enter tracked files or review artifacts.
+
+For packaged acceptance in the approved isolated environment, obtain the exact
+app/proxy archives from the restricted candidate artifact, verify their hashes
+and loaded image IDs, and exercise the applicable quickstart scenarios. An
+approved reviewer must supply `r001-review-<source-sha>-<gate>` on the designated
+restricted review run. It includes `review-index.json` and referenced reports.
+The environment variable points to that run. The reviewer must bind the evidence
+index to the exact SHA-256 of `candidate.json`, source revision, gate, and original
+gate run ID/attempt. The artifact download and validation fail if the required
+review is unavailable. Do not supply a result from a different artifact.
+
+The index uses `gate`, `revision`, `candidate`, `gate_run_id`, `gate_run_attempt`
+and a `results` map. Required keys are `isolated-host`, `firefox`,
+`protected-storage`, `operator-recovery`, `journal`, `vendor-tool-advisories`,
+`provenance-review`, `contract-review`, `security-review`, and `dependency-review`.
+Each entry records `candidate`, `scope`, actual `command`, `tool_version`,
+`exit_status`, `outcome`, `reviewer`, report basename and `sha256`, and `findings`.
+Record the exact environment, candidate images and graph/tool identities and
+all actual applicable scope in the referenced reports. The vendor advisory review
+also records successful current live source retrieval (`live`, `source`,
+`retrieved_at` and source update/expiry metadata where available). A reviewed
+finding disposition includes individual finding ID and severity, discovery date,
+candidate, owner/reviewer/approver, explicit approval evidence digest, dated
+compensating controls, justification, remediation plan/due date and expiry. The
+verifier refuses missing or expired dispositions and unsuccessful automated audits.
+An applicable security finding cannot be waived by changing a scanner result.
+
+The required host/Firefox evidence must cover the exact current artifacts and
+all required scenarios. The automated coverage job exercises locally available
+Python tests and frontend coverage, while the separate reviewed artifact is
+required for the actual environment-dependent suites. A successful job or report
+alone cannot authorize integration or release. The stable locator is this
+run/attempt and artifact naming scheme until the actual repository and run exist.

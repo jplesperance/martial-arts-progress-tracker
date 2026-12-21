@@ -10,7 +10,7 @@ paths:
     get:
       operationId: getFoundationStatus
       summary: Return minimal foundation identity and readiness
-      description: Available only through the approved trusted LAN HTTPS ingress. No query parameters or request body are accepted. The response contains no storage identity, configuration, diagnostics or training data.
+      description: Available to browser clients only through the approved trusted LAN IPv4/IPv6 HTTPS ingress at tracker.home.arpa. The same operation may be called through the mutually authenticated TLS proxy-to-application connection and by the mutually authenticated local container health probe described in the operator contract. All other direct backend access is denied. No query parameters or request body are accepted. The response contains no storage identity, configuration, diagnostics or training data. After routing, all emitted errors use the documented status, bounded JSON error and no-store header. Before routing, the ingress may emit the documented bounded plaintext 413 or 431 response or terminate a connection when an HTTP response cannot safely be formed. A closed connection has no HTTP response or headers.
       security: []
       responses:
         '200':
@@ -25,7 +25,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '405':
-          description: Unsupported method (including writes)
+          description: Unsupported method (including writes). JSON code method_not_allowed.
           headers:
             Allow:
               schema:
@@ -38,7 +38,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '413':
-          description: Request exceeds the configured body limit; may be rejected by ingress
+          description: Request exceeds the configured body limit. Use JSON code request_too_large if routed, or the bounded generic plaintext response if rejected before routing. If a safe HTTP response cannot be formed, ingress may close the connection.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
           content:
             application/json:
               schema:
@@ -46,14 +49,19 @@ paths:
             text/plain:
               schema:
                 type: string
+                maxLength: 120
         '431':
-          description: Headers exceed the configured limit; may be rejected by ingress before routing
+          description: Headers exceed the configured limit before routing. Emit a bounded generic plaintext response where a safe HTTP response can be formed, otherwise close the connection.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
           content:
             text/plain:
               schema:
                 type: string
+                maxLength: 120
         '503':
-          description: Service unavailable, unready or at bounded capacity
+          description: Service unavailable, unready or at bounded capacity. JSON code unavailable. The ingress normalizes an upstream 503 or unavailable upstream to this response when the request can be routed.
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
@@ -62,7 +70,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '500':
-          description: Unexpected sanitized application error
+          description: Unexpected sanitized application error. JSON code internal_error.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
           content:
             application/json:
               schema:
@@ -76,7 +87,10 @@ components:
         const: no-store
   responses:
     BadRequest:
-      description: Invalid request, including unexpected query or body; generic failure
+      description: Invalid routed request, including unexpected query or nonempty body within the size limit or invalid authority. JSON code bad_request.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
       content:
         application/json:
           schema:

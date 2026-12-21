@@ -1,0 +1,347 @@
+"""Build clean, locked amd64 candidate artifacts and record their actual identities."""
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
+
+class BuildError(RuntimeError):
+    """Candidate input or artifact identity could not be established."""
+
+
+def run(args: list[str], root: Path) -> str:
+    try:
+        return subprocess.run(  # noqa: S603 - fixed command templates and validated candidate inputs
+            args,
+            cwd=root,
+            check=True,
+            text=True,
+            capture_output=True,
+            timeout=1800,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise BuildError(f"candidate command failed: {args[0]}") from exc
+
+
+def digest_file(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def verify_inputs(root: Path, inputs: dict[str, str]) -> None:
+    if not inputs:
+        raise BuildError("missing source inventory")
+    for name, expected in inputs.items():
+        path = root / name
+        if (
+            Path(name).is_absolute()
+            or ".." in Path(name).parts
+            or not re.fullmatch(r"[a-f0-9]{64}", expected)
+            or not path.resolve().is_relative_to(root.resolve())
+            or path.is_symlink()
+            or not path.is_file()
+        ):
+            raise BuildError("invalid candidate input path")
+        if digest_file(path) != expected:
+            raise BuildError("candidate source drift")
+
+
+def image_references(manifest: dict[str, Any], dockerfile: str) -> dict[str, str]:
+    images = {key: entry["reference"] for key, entry in manifest["images"].items()}
+    if set(images) != {"python", "node", "uv", "caddy"} or any(
+        not re.fullmatch(r"[a-zA-Z0-9./:_-]+@sha256:[0-9a-f]{64}", value)
+        for value in images.values()
+    ):
+        raise BuildError("invalid pinned image inventory")
+    froms = re.findall(r"^FROM\s+(\S+)", dockerfile, re.M)
+    external_copies = re.findall(r"^COPY --from=(\S+@sha256:[0-9a-f]+)", dockerfile, re.M)
+    if set(froms + external_copies) != {images[key] for key in ("python", "node", "uv")}:
+        raise BuildError("Dockerfile input differs from approved pins")
+    return images
+
+
+def image_id(root: Path, reference: str) -> str:
+    output = run(
+        ["docker", "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", reference],
+        root,
+    ).split()
+    if (
+        len(output) != 2
+        or not re.fullmatch(r"sha256:[a-f0-9]{64}", output[0])
+        or output[1] != "linux/amd64"
+    ):
+        raise BuildError("image identity or platform mismatch")
+    return output[0]
+
+
+def clean_source(root: Path) -> tuple[str, dict[str, str]]:
+    if run(["git", "status", "--porcelain", "--untracked-files=all"], root):
+        raise BuildError("a clean committed candidate is required")
+    revision = run(["git", "rev-parse", "HEAD"], root)
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise BuildError("invalid Git revision")
+    files = run(["git", "ls-files", "-z"], root).split("\0")
+    inputs = {name: digest_file(root / name) for name in files if name}
+    verify_inputs(root, inputs)
+    return revision, inputs
+
+
+def requirements_inventory(path: Path) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for line in path.read_text().splitlines():
+        line = line.strip().removesuffix("\\").strip()
+        if not line or line.startswith(("#", "--hash=")):
+            continue
+        requirement = Requirement(line)
+        if requirement.marker and not requirement.marker.evaluate():
+            continue
+        versions = list(requirement.specifier)
+        if len(versions) != 1 or versions[0].operator != "==" or requirement.url:
+            raise BuildError("locked exact requirements needed")
+        name = canonicalize_name(requirement.name)
+        if name in result and result[name] != versions[0].version:
+            raise BuildError("conflicting resolved requirement")
+        result[name] = versions[0].version
+    if not result:
+        raise BuildError("empty dependency graph")
+    return result
+
+
+def python_inventory(packages: dict[str, str]) -> dict[str, str]:
+    return {str(canonicalize_name(name)): version for name, version in packages.items()}
+
+
+def npm_tree(report: dict[str, Any]) -> set[tuple[str, str]]:
+    if report.get("problems"):
+        raise BuildError("npm inventory contains unresolved packages")
+    found = set()
+    for name, dependency in report.get("dependencies", {}).items():
+        version = dependency.get("version")
+        # npm represents unavailable optional peers and incompatible platform
+        # dependencies as empty objects. check_npm_lock reconciles required packages.
+        if version is None and (not dependency or dependency.get("optional")):
+            continue
+        if not version:
+            raise BuildError("npm dependency version missing")
+        found.add((name, version))
+        found.update(npm_tree(dependency))
+    return found
+
+
+def check_npm_lock(lock: dict[str, Any], installed: dict[str, Any]) -> None:
+    required = set()
+    allowed = set()
+    for path, package in lock["packages"].items():
+        if not path:
+            continue
+        identity = (path.rsplit("node_modules/", 1)[-1], package["version"])
+        allowed.add(identity)
+        platforms = package.get("os", ["linux"])
+        processors = package.get("cpu", ["x64"])
+        # The approved target is Linux amd64 using glibc. Unsupported optional packages
+        # are still retained in the full lock and reviewed during advisory checks.
+        supported = (
+            "linux" in platforms and "x64" in processors and "musl" not in package.get("libc", [])
+        )
+        if not package.get("optional") or supported:
+            required.add(identity)
+    actual = npm_tree(installed)
+    if not required <= actual or not actual <= allowed:
+        raise BuildError("frontend installed graph differs from locked target")
+
+
+def write_report(path: Path, data: Any) -> None:
+    with path.open("x", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+
+
+def build(root: Path, evidence: Path) -> dict[str, Any]:
+    revision, inputs = clean_source(root)
+    required = {
+        "uv.lock",
+        "frontend/package-lock.json",
+        "Dockerfile",
+        "deploy/toolchain.lock.json",
+        "compose.yaml",
+    }
+    if not required <= inputs.keys():
+        raise BuildError("candidate lacks locked build inputs")
+    manifest = json.loads((root / "deploy/toolchain.lock.json").read_text())
+    if sys.version.split()[0] != manifest["bootstrap"]["python"]["version"]:
+        raise BuildError("unexpected Python bootstrap")
+    if run(["uv", "--version"], root).split()[1] != manifest["bootstrap"]["uv"]["version"]:
+        raise BuildError("unexpected uv bootstrap")
+    docker_version = run(["docker", "version", "--format", "{{.Server.Version}}"], root)
+    docker_major = docker_version.partition(".")[0]
+    if not docker_major.isdigit() or int(docker_major) < 28:
+        raise BuildError("maintained Docker 28 or later required for candidates")
+    buildx_version = run(["docker", "buildx", "version"], root)
+    run(["uv", "lock", "--check"], root)
+    references = image_references(manifest, (root / "Dockerfile").read_text())
+    base_ids = {}
+    for key, reference in references.items():
+        run(["docker", "pull", "--platform", "linux/amd64", reference], root)
+        base_ids[key] = image_id(root, reference)
+    stage_ids = {}
+    for target in ("frontend-build", "python-build", "runtime"):
+        tag = f"r001-candidate-{target}:{revision}"
+        run(
+            [
+                "docker",
+                "buildx",
+                "build",
+                "--no-cache",
+                "--platform",
+                "linux/amd64",
+                "--target",
+                target,
+                "--load",
+                "--tag",
+                tag,
+                "--build-arg",
+                f"R001_BUILD_VERSION={revision}",
+                "--metadata-file",
+                str(evidence / f"{target}-build.json"),
+                ".",
+            ],
+            root,
+        )
+        stage_ids[target] = image_id(root, tag)
+    reports = {
+        f"{target}-build.json": digest_file(evidence / f"{target}-build.json")
+        for target in stage_ids
+    }
+    for target in ("python-build", "runtime"):
+        output = run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--read-only",
+                "--cap-drop",
+                "ALL",
+                "--entrypoint",
+                "/app/.venv/bin/python",
+                stage_ids[target],
+                "-c",
+                "import importlib.metadata as m,json; print(json.dumps({d.metadata['Name']: d.version for d in m.distributions()},sort_keys=True))",
+            ],
+            root,
+        )
+        report = evidence / f"{target}-packages.json"
+        write_report(report, json.loads(output))
+        reports[report.name] = digest_file(report)
+    output = run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--entrypoint",
+            "npm",
+            stage_ids["frontend-build"],
+            "ls",
+            "--all",
+            "--json",
+        ],
+        root,
+    )
+    report = evidence / "frontend-packages.json"
+    write_report(report, json.loads(output))
+    reports[report.name] = digest_file(report)
+
+    export = evidence / "runtime-requirements.txt"
+    run(
+        [
+            "uv",
+            "export",
+            "--locked",
+            "--no-default-groups",
+            "--no-emit-project",
+            "--format",
+            "requirements-txt",
+            "-o",
+            str(export),
+        ],
+        root,
+    )
+    reports[export.name] = digest_file(export)
+    expected_python = requirements_inventory(export)
+    actual_python = python_inventory(json.loads((evidence / "runtime-packages.json").read_text()))
+    if expected_python != actual_python:
+        raise BuildError("Python runtime differs from locked graph")
+    check_npm_lock(
+        json.loads((root / "frontend/package-lock.json").read_text()),
+        json.loads(report.read_text()),
+    )
+    for key, identifier in {"app": stage_ids["runtime"], "proxy": base_ids["caddy"]}.items():
+        archive = evidence / f"{key}.tar"
+        run(["docker", "save", "--output", str(archive), identifier], root)
+        reports[archive.name] = digest_file(archive)
+    if json.loads((evidence / "python-build-packages.json").read_text()) != json.loads(
+        (evidence / "runtime-packages.json").read_text()
+    ):
+        raise BuildError("Python runtime inventory differs from build stage")
+    verify_inputs(root, inputs)
+    if clean_source(root) != (revision, inputs):
+        raise BuildError("source changed during candidate build")
+    return {
+        "revision": revision,
+        "platform": "linux/amd64",
+        "inputs": inputs,
+        "locks": {key: inputs[key] for key in ("uv.lock", "frontend/package-lock.json")},
+        "base_images": base_ids,
+        "image_references": references,
+        "stages": stage_ids,
+        "tool_versions": {
+            "python": sys.version.split()[0],
+            "uv": manifest["bootstrap"]["uv"]["version"],
+            "docker": docker_version,
+            "buildx": buildx_version,
+        },
+        "reports": reports,
+        "created_at": datetime.now(UTC).isoformat(),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--evidence-dir", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        root = Path.cwd()
+        evidence = args.evidence_dir.resolve()
+        if (
+            evidence.is_relative_to(root)
+            or not evidence.is_dir()
+            or evidence.stat().st_mode & 0o077
+            or any(evidence.iterdir())
+        ):
+            raise BuildError("empty restricted external evidence directory required")
+        result = build(root, evidence)
+        write_report(evidence / "candidate.json", result)
+    except (BuildError, OSError, ValueError, KeyError, TypeError):
+        print("Candidate build failed")
+        return 1
+    print("Candidate artifacts identified")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

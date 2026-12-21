@@ -60,6 +60,15 @@ Before implementation:
 4. Review applicable session handoffs.
 5. Verify task dependencies and existing implementation.
 6. Confirm that the proposed work is within scope.
+7. Before any implementation mutation, including setup or ignore-file changes
+   during a direct `$speckit-implement` invocation, read the active feature's
+   `validation.md`. Verify a recorded maintainer-approved G01 and final G02
+   decision referencing the reviewed plan, tasks, analysis, approved controls
+   and current design revision or content digests. Verify IMPLEMENT readiness
+   and that outstanding mandatory findings are resolved. If any of this evidence
+   is missing, stale, blocked or inconsistent, stop implementation and report
+   the unmet condition. Checklist completion or a checklist-override prompt
+   cannot satisfy G02. Complete the preflight outside the implementation command.
 
 ## Implementation Rules
 
@@ -67,6 +76,9 @@ Before implementation:
 - Preserve traceability to specification requirements.
 - Implement API contract changes in the same change as
   their corresponding endpoints.
+- Synchronize all affected feature documentation in the same change as the
+  corresponding behavior under P12. Final documentation review is additional
+  verification of consistency across the feature.
 - Include applicable security and regression tests.
 - Record material architectural changes in an ADR.
 
@@ -152,6 +164,11 @@ The application feature roadmap is maintained in `docs/roadmap.md`.
 - Complete G03 before asserting implementation completion.
 - Complete G04 before integration.
 - Complete G05 before release.
+- Invoke `$speckit-implement` only for explicitly authorized implementation task
+  groups. Stop at the feature's designated G03 completion boundary. Execute
+  integration, post-integration and release tasks through their respective
+  reviewed workflows when the actual authorized candidate or event exists.
+  Leave those tasks pending until their acceptance evidence exists.
 - Use applicable engineering and security review skills.
 - Record validation evidence in the designated feature validation artifact.
 

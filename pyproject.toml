@@ -1,0 +1,67 @@
+[project]
+name = "martial-arts-progress-tracker"
+version = "0.1.0"
+description = "Secure local martial arts progress tracker foundation"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "alembic==1.20.1",
+    "fastapi==0.168.3",
+    "pydantic==2.14.4",
+    "sqlalchemy==2.0.59",
+    "uvicorn==0.58.0",
+]
+
+[dependency-groups]
+dev = [
+    "bandit==1.9.4",
+    "httpx==0.29.0",
+    "mypy==2.5.0",
+    "openapi-spec-validator==0.9.0",
+    "pip-audit==2.10.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pyyaml==6.0.5",
+    "ruff==0.17.8",
+    "selenium==4.55.0",
+    "types-pyyaml==6.0.12.20261217",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+# Installed Spec Kit code is third-party tooling; retain owned code scopes.
+extend-exclude = [".specify/extensions", ".specify/scripts"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "SIM", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+addopts = "--strict-markers --strict-config"
+markers = [
+    "integration: integration checks",
+    "security: negative security checks",
+    "e2e: packaged browser and host acceptance",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["src/martial_arts_tracker", "migrations", "scripts"]
+relative_files = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 80

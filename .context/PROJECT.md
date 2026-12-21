@@ -113,3 +113,28 @@
   verification. These are design recommendations, pending maintainer approval. The
   G02 post-task/analysis decision, actual host settings, CI configuration, acceptance and
   runtime evidence remain pending. G03–G05 have not run. R002–R012 remain Approved.
+
+
+### R001 analysis remediation (2026-12-17)
+
+The task plan now includes an explicit T001 G02 preflight before implementation
+setup, a bounded T002–T044 G03 implementation scope, same-change documentation
+and contract verification, separate candidate-specific G04/G05 evidence and the
+[ASVS 5.0.0 verification matrix](../specs/001-secure-application-foundation/security-verification.md).
+Existing approved specification and contextual architecture/data-model decisions
+are preserved. The maintainer subsequently approved trusted-LAN IPv4/IPv6,
+internal mTLS, tracker.home.arpa with HSTS, protected host journald and manual
+review and remediation targets. The maintainer subsequently approved the two
+R001-only ASVS target gaps: retain conventional LUKS2 with required integrity and
+recovery controls (V11.3.3) and protected journald/manual review with bounded
+retention and documented escalation (V16.4.3). Reassess authenticated storage and
+logging separation at R002 G02 before account data/authenticated activity; the
+R001 approval does not extend to R002. On 2026-12-18 the maintainer confirmed the approved Ubuntu 24.04 amd64/Docker
+28+ reference target, GitHub Actions and bounded protected journald. R001
+ADR-006 and feature-specific engineering controls are approved, CHK041–044
+requirements-quality re-review and T001 are complete, and G02 / IMPLEMENT
+entry are recorded in the [validation index](../specs/001-secure-application-foundation/validation.md).
+The existing workstation is an authoring environment; verify bootstrap
+artifacts before dependency resolution in T002/T003/T004, actual isolated
+host profile and controls at T024–T032, actual CI before G04, and home-server
+configuration before authorized deployment. On 2026-12-18 R001 entered Implementing: verified bootstrap tools, Python and frontend locks, the local application and SQLite foundation, read-only HTTP API, React shell and guarded deployment configuration. T001–T024 have recorded local evidence. On 2026-12-21 Docker became accessible on the Parrot authoring workstation, and the pinned app image built and passed preliminary offline smoke together with the pinned Caddy version check (V029). T025/T026 still require the approved isolated Ubuntu/Docker reference profile. The maintainer authorized local persistence, maintenance and verification/CI coding while isolated acceptance remains pending. V030–V034 record the continuation: local persistence/maintenance and candidate-build/coverage tooling tasks completed, verification/CI tooling authored with remaining candidate/disposition and protected review integration work. T025/T026/T032 and T038 onward remain pending. G03 is blocked; G04/G05 remain NOT RUN. See the feature validation record and implementation handoff.

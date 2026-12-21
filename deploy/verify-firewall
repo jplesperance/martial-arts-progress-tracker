@@ -1,0 +1,55 @@
+#!/bin/bash
+# Read-only checks. Rules must be provisioned by the authorized host operator.
+set -euo pipefail
+
+first_jump() {
+    local tool=$1 chain=$2 target=$3 first
+    first=$("$tool" -S "$chain" | awk '$1=="-A" && !seen++ {print}')
+    [[ "$first" == "-A $chain -j $target" ]]
+}
+check_rule_order() {
+    local tool=$1 chain=$2 expected=$3 actual
+    actual=$("$tool" -S "$chain" | awk '$1=="-A" {for (i=1;i<NF;i++) if ($i=="-j") {print $(i+1); break}}' | paste -sd ' ')
+    [[ "$actual" == "$expected" ]]
+    local last
+    last=$("$tool" -S "$chain" | awk '$1=="-A" {last=$0} END {print last}')
+    [[ "$last" == "-A $chain -j RETURN" ]]
+}
+check_ingress() {
+    local tool=$1 chain=$2 address=$3 prefix=$4 subnet=$5
+    "$tool" -C "$chain" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+    "$tool" -C "$chain" -i "$R001_LAN_INTERFACE" -s "$prefix" -p tcp -m conntrack --ctorigdst "$address" --ctorigdstport 443 -j RETURN
+    "$tool" -C "$chain" -p tcp -m conntrack --ctorigdst "$address" --ctorigdstport 443 -j DROP
+    "$tool" -C "$chain" -d "$subnet" -j DROP
+    "$tool" -C "$chain" -s "$subnet" -j DROP
+    "$tool" -C "$chain" -j RETURN
+}
+first_jump iptables DOCKER-USER R001_V4
+first_jump ip6tables DOCKER-USER R001_V6
+check_rule_order iptables R001_V4 "RETURN RETURN DROP RETURN DROP DROP DROP DROP RETURN"
+check_rule_order ip6tables R001_V6 "RETURN RETURN DROP DROP DROP RETURN"
+check_ingress iptables R001_V4 "$R001_HOST_IPV4" "$R001_TRUSTED_IPV4" "$R001_INGRESS_SUBNET"
+check_ingress ip6tables R001_V6 "$R001_HOST_IPV6" "$R001_TRUSTED_IPV6" "$R001_INGRESS_SUBNET6"
+iptables -C R001_V4 -s "$R001_PROXY_PEER" -d "$R001_APP_PEER" -p tcp --dport 8000 -j RETURN
+iptables -C R001_V4 -d "$R001_BACKEND_SUBNET" -j DROP
+iptables -C R001_V4 -s "$R001_BACKEND_SUBNET" -j DROP
+# Host-local direct access is prohibited and IPv6 userland forwarding must not bypass ingress.
+first_jump iptables OUTPUT R001_OUT4
+first_jump ip6tables OUTPUT R001_OUT6
+check_rule_order iptables R001_OUT4 "REJECT REJECT RETURN"
+check_rule_order ip6tables R001_OUT6 "REJECT RETURN"
+iptables -C R001_OUT4 -d "$R001_BACKEND_SUBNET" -j REJECT
+iptables -C R001_OUT4 -d "$R001_INGRESS_SUBNET" -j REJECT
+iptables -C R001_OUT4 -j RETURN
+ip6tables -C R001_OUT6 -d "$R001_INGRESS_SUBNET6" -j REJECT
+ip6tables -C R001_OUT6 -j RETURN
+first_jump iptables INPUT R001_IN4
+first_jump ip6tables INPUT R001_IN6
+check_rule_order iptables R001_IN4 "RETURN DROP RETURN"
+check_rule_order ip6tables R001_IN6 "RETURN DROP RETURN"
+iptables -C R001_IN4 -i "$R001_LAN_INTERFACE" -s "$R001_TRUSTED_IPV4" -d "$R001_HOST_IPV4" -p tcp --dport 443 -j RETURN
+iptables -C R001_IN4 -d "$R001_HOST_IPV4" -p tcp --dport 443 -j DROP
+iptables -C R001_IN4 -j RETURN
+ip6tables -C R001_IN6 -i "$R001_LAN_INTERFACE" -s "$R001_TRUSTED_IPV6" -d "$R001_HOST_IPV6" -p tcp --dport 443 -j RETURN
+ip6tables -C R001_IN6 -d "$R001_HOST_IPV6" -p tcp --dport 443 -j DROP
+ip6tables -C R001_IN6 -j RETURN

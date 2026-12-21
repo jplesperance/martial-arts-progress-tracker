@@ -1,0 +1,140 @@
+name: R001 candidate verification
+'on':
+  pull_request:
+    branches: [main]
+  merge_group:
+  workflow_call:
+    inputs:
+      gate:
+        type: string
+        required: true
+permissions:
+  contents: read
+env:
+  R001_GATE: ${{ inputs.gate || 'G04' }}
+jobs:
+  python-quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: deploy/ci-bootstrap.sh
+      - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync mypy src migrations scripts
+  python-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: deploy/ci-bootstrap.sh
+      - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
+      - run: uv run --no-sync pytest -m 'not e2e' --junitxml="$RUNNER_TEMP/python-tests.xml" --cov=src/martial_arts_tracker --cov=migrations --cov=scripts --cov-branch --cov-report=json --cov-fail-under=80
+      - run: npm --prefix frontend ci --include=dev --include=optional --include=peer --audit=false --ignore-scripts
+      - run: npm --prefix frontend run test:coverage -- --reporter=json --outputFile "$RUNNER_TEMP/frontend-tests.json"
+      - run: uv run --no-sync python scripts/check_coverage.py --pytest-report "$RUNNER_TEMP/python-tests.xml" --frontend-test-report "$RUNNER_TEMP/frontend-tests.json" --report coverage.json --source src/martial_arts_tracker --source migrations --source scripts --overall 80 --critical 90
+  frontend-quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: deploy/ci-bootstrap.sh
+      - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
+      - run: npm --prefix frontend ci --include=dev --include=optional --include=peer --audit=false --ignore-scripts
+      - run: npm --prefix frontend run lint
+      - run: npm --prefix frontend run typecheck
+      - run: npm --prefix frontend run test:coverage
+      - run: npm --prefix frontend run build
+  security-static:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: deploy/ci-bootstrap.sh scanners
+      - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
+      - run: uv run --no-sync bandit -r src migrations scripts
+      - run: shellcheck deploy/guarded-compose deploy/verify-firewall deploy/ci-bootstrap.sh
+      - run: gitleaks git . --redact
+      - run: gitleaks dir . --redact
+      - run: trivy config --exit-code 1 .
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: deploy/ci-bootstrap.sh scanners
+      - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
+      - run: npm --prefix frontend ci --include=dev --include=optional --include=peer --audit=false --ignore-scripts
+      - run: install -d -m 700 "$RUNNER_TEMP/r001-build" "$RUNNER_TEMP/r001-audit"
+      - run: uv run --no-sync python -m scripts.build_candidate --evidence-dir "$RUNNER_TEMP/r001-build"
+      - run: uv run --no-sync python -m scripts.verify_candidate audit --candidate "$RUNNER_TEMP/r001-build/candidate.json" --audit-dir "$RUNNER_TEMP/r001-audit" --gate "$R001_GATE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: r001-candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/r001-build/*.json
+            ${{ runner.temp }}/r001-build/*.txt
+            ${{ runner.temp }}/r001-build/*.tar
+            ${{ runner.temp }}/r001-audit/*.json
+            ${{ runner.temp }}/r001-audit/*.txt
+          if-no-files-found: error
+  feature-verification:
+    needs: dependency-audit
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.gate == 'G05' && 'r001-release-review' || 'r001-isolated-review' }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: deploy/ci-bootstrap.sh
+      - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
+      - run: install -d -m 700 "$RUNNER_TEMP/r001-candidate" "$RUNNER_TEMP/r001-review"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: r001-candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/r001-candidate
+      - name: Require authorized candidate-specific review run
+        env:
+          R001_REVIEW_RUN: ${{ vars.R001_REVIEW_RUN_ID }}
+        run: test -n "$R001_REVIEW_RUN"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ vars.R001_REVIEW_RUN_ID }}
+          repository: ${{ github.repository }}
+          name: r001-review-${{ github.sha }}-${{ env.R001_GATE }}
+          path: ${{ runner.temp }}/r001-review
+      - run: chmod 700 "$RUNNER_TEMP/r001-candidate/r001-audit" "$RUNNER_TEMP/r001-review"
+      - run: uv run --no-sync python -m scripts.verify_candidate aggregate --gate "$R001_GATE" --candidate "$RUNNER_TEMP/r001-candidate/r001-build/candidate.json" --audit-dir "$RUNNER_TEMP/r001-candidate/r001-audit" --review-dir "$RUNNER_TEMP/r001-review"
+      - run: PYTHONPATH=src uv run --no-sync python scripts/export_openapi.py --output "$RUNNER_TEMP/generated-openapi.json"
+      - run: uv run --no-sync python scripts/verify_contract.py --expected specs/001-secure-application-foundation/contracts/openapi.yaml --actual "$RUNNER_TEMP/generated-openapi.json"
+  integration-readiness:
+    if: always()
+    needs: [python-quality, python-tests, frontend-quality, security-static, dependency-audit, feature-verification]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every mandatory job result
+        env:
+          REQUIRED_RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'length == 6 and all(.[]; .result == "success")' <<< "$REQUIRED_RESULTS"
