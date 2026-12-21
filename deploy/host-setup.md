@@ -36,7 +36,7 @@ approved LAN addresses. Caddy uses its own protected local browser CA in the
 proxy-only volume, offline. Verify its root fingerprint out of band and install
 only the public root in an approved Firefox test profile. Caddy's automatic
 trust-store installation is disabled. Never bypass trust
-warnings.
+warnings. The approved R001 parser behavior in ADR-008 permits security/cache header omission only on Caddy’s oversized-header HTTP 431 before routing. Verify bounded generic plaintext, connection closure and healthy subsequent requests. Routed failures retain their required headers.
 
 For internal service mTLS, provision separate dedicated internal server and
 client issuers offline, retaining both issuer keys in operator-controlled protected

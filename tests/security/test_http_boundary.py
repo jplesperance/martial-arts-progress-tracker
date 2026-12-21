@@ -38,3 +38,9 @@ def test_oversized_headers(client: TestClient) -> None:
     result = client.get("/api/v1/status", headers={"x-large": "x" * 16385})
     assert result.status_code == 431
     assert result.headers["cache-control"] == "no-store"
+    assert result.headers["strict-transport-security"] == "max-age=31536000; includeSubDomains"
+    assert result.headers["x-content-type-options"] == "nosniff"
+    assert result.headers["referrer-policy"] == "no-referrer"
+    for directive in ("object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"):
+        assert directive in result.headers["content-security-policy"]
+    assert result.text == "Headers too large"
