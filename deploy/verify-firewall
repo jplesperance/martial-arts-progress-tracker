@@ -37,10 +37,14 @@ iptables -C R001_V4 -s "$R001_BACKEND_SUBNET" -j DROP
 first_jump iptables OUTPUT R001_OUT4
 first_jump ip6tables OUTPUT R001_OUT6
 check_rule_order iptables R001_OUT4 "REJECT REJECT RETURN"
-check_rule_order ip6tables R001_OUT6 "REJECT RETURN"
+check_rule_order ip6tables R001_OUT6 "RETURN RETURN REJECT RETURN"
 iptables -C R001_OUT4 -d "$R001_BACKEND_SUBNET" -j REJECT
 iptables -C R001_OUT4 -d "$R001_INGRESS_SUBNET" -j REJECT
 iptables -C R001_OUT4 -j RETURN
+# The host must complete IPv6 link-local neighbor discovery for the exact proxy.
+# These hop-limit-restricted ICMPv6 types cannot carry application TCP traffic.
+ip6tables -C R001_OUT6 -d "$R001_PROXY_INGRESS6" -p ipv6-icmp --icmpv6-type 135 -m hl --hl-eq 255 -j RETURN
+ip6tables -C R001_OUT6 -d "$R001_PROXY_INGRESS6" -p ipv6-icmp --icmpv6-type 136 -m hl --hl-eq 255 -j RETURN
 ip6tables -C R001_OUT6 -d "$R001_INGRESS_SUBNET6" -j REJECT
 ip6tables -C R001_OUT6 -j RETURN
 first_jump iptables INPUT R001_IN4

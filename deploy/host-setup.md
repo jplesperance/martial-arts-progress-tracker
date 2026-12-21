@@ -78,7 +78,7 @@ R001_V6. Each jump is unconditional. Preserve existing rules following the jump.
 | R001_V4 | RETURN established/related; RETURN approved interface+trusted IPv4 source+TCP original destination host IPv4:443; DROP other TCP original destination host IPv4:443; RETURN exact proxy backend IPv4 → app backend IPv4 TCP 8000; DROP destination backend subnet; DROP source backend subnet; DROP destination ingress IPv4 subnet; DROP source ingress IPv4 subnet; RETURN |
 | R001_V6 | RETURN established/related; RETURN approved interface+trusted IPv6 source+TCP original destination host IPv6:443; DROP other TCP original destination host IPv6:443; DROP destination ingress IPv6 subnet; DROP source ingress IPv6 subnet; RETURN |
 | R001_OUT4 (first OUTPUT jump) | REJECT destination backend IPv4 subnet; REJECT destination ingress IPv4 subnet; RETURN |
-| R001_OUT6 (first OUTPUT jump) | REJECT destination ingress IPv6 subnet; RETURN |
+| R001_OUT6 (first OUTPUT jump) | RETURN ICMPv6 neighbor solicitation (type 135), hop limit 255, destination exact proxy ingress IPv6; RETURN ICMPv6 neighbor advertisement (type 136), hop limit 255, destination exact proxy ingress IPv6; REJECT destination ingress IPv6 subnet; RETURN |
 | R001_IN4 (first INPUT jump) | RETURN approved interface+trusted IPv4 source to host IPv4 TCP 443; DROP remaining host IPv4 TCP 443; RETURN |
 | R001_IN6 (first INPUT jump) | RETURN approved interface+trusted IPv6 source to host IPv6 TCP 443; DROP remaining host IPv6 TCP 443; RETURN |
 
@@ -93,6 +93,12 @@ Test permitted same-LAN access, guest/internet/direct ingress and blocked
 unnecessary egress, including attempted access to backend and proxy bridge
 addresses. If Docker rule ordering or address translation breaks this design,
 stop and resolve the profile before using it.
+
+IPv6 neighbor discovery between the host bridge gateway and the exact proxy is
+required for the proxy to return traffic to the trusted LAN. The two narrow
+host-output ICMPv6 rules allow this link-level control traffic with hop limit
+255. The subsequent ingress-subnet rejection continues to deny direct host
+TCP access. Verify actual IPv4 and IPv6 HTTPS paths after setting these rules.
 
 ## Diagnostics
 
