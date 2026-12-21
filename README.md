@@ -4,7 +4,7 @@ This is an application where you can track your martial arts practices, includin
 
 ## R001 development setup
 
-R001 establishes the local application foundation. The approved target is Ubuntu 24.04
+R001 establishes the local application foundation. The approved target is Ubuntu 26.04.1
 LTS amd64 with maintained Docker 28+; the authoring checkout can be a different system.
 Use the pinned bootstrap sources and hashes in [deploy/toolchain.lock.json](deploy/toolchain.lock.json)
 and verify provenance before extraction or execution. The current exact bootstrap

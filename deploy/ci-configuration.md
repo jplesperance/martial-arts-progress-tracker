@@ -1,8 +1,7 @@
 # R001 GitHub Actions candidate verification
 
 The workflows in `.github/workflows/ci.yml` and `.github/workflows/release.yml`
-are locally authored. The repository has no configured remote or verified
-branch protection yet. Actual GitHub settings, statuses, artifact access and
+are locally authored. The feature branch is now published to the authorized GitHub repository. Actual branch protection has not been verified. Actual GitHub settings, statuses, artifact access and
 reviewer approvals remain prerequisites to G04/G05.
 
 ## Required repository configuration

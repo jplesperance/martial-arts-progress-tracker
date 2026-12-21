@@ -1,6 +1,6 @@
 # R001 guarded isolated deployment
 
-The approved reference is an isolated Ubuntu 24.04 amd64 host with maintained Docker
+The approved reference is an isolated Ubuntu 26.04.1 LTS amd64 host with maintained Docker
 Engine (28 or later), compatible Compose, IPv4 and IPv6 guest/trusted test paths,
 local DNS and disposable encrypted storage. The authoring workstation is not this
 host. No command here authorizes a change to the real server. Use the actual

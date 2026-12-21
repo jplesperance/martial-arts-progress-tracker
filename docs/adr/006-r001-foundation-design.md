@@ -9,6 +9,8 @@
 
 **Approved — R001 design**, 2026-12-18. Maintainer approval recorded in the feature validation index, including the Ubuntu 24.04 amd64/Docker 28+ reference profile, GitHub Actions and bounded protected journald. Existing React/Python/SQLite/Docker, trusted dual-stack LAN, internal mTLS, tracker.home.arpa/HSTS, LUKS2 and manual offline unlock, Firefox and five-second ready-shell target remain binding. The two scoped ASVS gaps remain R001-only with reassessment at R002 G02. Actual runtime, credentials, home-server configuration and CI enforcement remain implementation/gate verification work.
 
+The maintainer subsequently approved the reference OS revision recorded in [ADR-007](007-r001-reference-profile-revision.md) on 2026-12-21.
+
 ## Context and decision drivers
 
 - R001 must run on the trusted LAN over protected transport, with offline startup and offline restarts, an explicitly initialized empty database, durability across container replacement, safe failure when existing storage is unavailable and no protected operations before R002.
@@ -42,7 +44,7 @@ Adopt option A and the selections in [D01–D06](../../specs/001-secure-applicat
 - R002 can add server-side identity/authorization at the versioned same-origin contract boundary. No protected endpoint is present in R001, and the single-host authentication exception is inapplicable.
 - R011 inherits the active-store classification and migration/recovery constraints. USB media encryption/snapshot replacement/restore verification still require its own design and approval. No USB recovery assumption is tested by R001.
 - Operator must retain recovery material separately from disk, maintain local CA trust and renewal, verify real ingress and unmount/start order, and review logs. Unlocked host compromise, privileged operator compromise, hostile LAN clients, denial of service, loss of unlock/recovery credentials and single-server outage remain residual risks. Only the two explicitly approved R001-scoped ASVS target gaps are accepted; no other risk acceptance is inferred.
-- Approved reference Ubuntu 24.04 amd64/Docker 28+ and compatible Compose; GitHub Actions provider. Actual protected isolated host/network/firewall/DNS/CA/key/volume/name and tool versions require evidence before their affected use. Home-server configuration must be verified before authorized deployment, actual CI/remote and branch protection before G04. No remote is configured today.
+- Approved reference Ubuntu 24.04 amd64/Docker 28+ and compatible Compose; GitHub Actions provider. Actual protected isolated host/network/firewall/DNS/CA/key/volume/name and tool versions require evidence before their affected use. Home-server configuration must be verified before authorized deployment, actual CI/remote and branch protection before G04. The original reference OS is superseded for R001 acceptance by [ADR-007](007-r001-reference-profile-revision.md). Actual CI protection and candidate evidence remain required.
 
 ## Rollout, rollback and verification
 

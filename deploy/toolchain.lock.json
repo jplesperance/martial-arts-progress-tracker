@@ -1,7 +1,7 @@
 {
   "platform": "linux/amd64",
   "reference_host": {
-    "os": "Ubuntu 24.04 LTS",
+    "os": "Ubuntu 26.04.1 LTS",
     "docker_minimum": "28",
     "compose": "maintained version supporting bind.create_host_path"
   },
