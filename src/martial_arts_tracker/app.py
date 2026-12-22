@@ -114,10 +114,11 @@ def create_app(config: Config, assets: Path) -> FastAPI:
         response_model=ReadyStatus,
         responses={
             200: {"headers": {"Cache-Control": NO_STORE}},
-            400: _error_spec("Invalid request"),
+            400: {**_error_spec("Invalid request", plain=True), "model": Error},
             405: _error_spec("Unsupported method", allow=True),
             413: {**_error_spec("Request too large", plain=True), "model": Error},
             431: _error_spec("Headers too large", plain=True),
+            501: _error_spec("Unsupported transfer encoding (ingress parser only)", plain=True),
             503: _error_spec("Unavailable"),
             500: _error_spec("Unexpected error"),
         },

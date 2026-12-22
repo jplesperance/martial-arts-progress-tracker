@@ -60,38 +60,93 @@ def test_packaged_https(candidate_url: str) -> None:
         assert_protected(recovered)
 
 
-def test_caddy_parser_431_closes_without_reflection(candidate_url: str) -> None:
-    """Verify the specific pre-routing exception approved in ADR-008."""
+def test_caddy_parser_errors_close_without_reflection(candidate_url: str) -> None:
+    """Exercise only the parser responses expressly approved in ADR-008/009."""
     host = candidate_url.removeprefix("https://")
+    authority = f"Host: {host}\r\n".encode()
     context = ssl.create_default_context(cafile=os.environ["R001_TEST_CA"])
+    cases = (
+        (b"", 400, b"400 Bad Request: missing required Host header"),
+        (authority + b"Host: invalid.example\r\n", 400, b"400 Bad Request"),
+        (authority + b"Content-Length: 0\r\nContent-Length: 1\r\n", 400, b"400 Bad Request"),
+        (authority + b"Content-Length: invalid\r\n", 400, b"400 Bad Request"),
+        (
+            authority + b"Invalid Header: synthetic\r\n",
+            400,
+            b"400 Bad Request: invalid header name",
+        ),
+        (authority + b"Transfer-Encoding: invalid\r\n", 501, b"Unsupported transfer encoding"),
+        (
+            authority
+            + b"X-Oversized: synthetic-non-reflectable-marker-"
+            + b"a" * (32 * 1024)
+            + b"\r\n",
+            431,
+            b"431 Request Header Fields Too Large",
+        ),
+    )
     for family in (socket.AF_INET, socket.AF_INET6):
         addresses = socket.getaddrinfo(host, 443, family, socket.SOCK_STREAM)
         assert addresses, f"no DNS address for {family.name}"
-        with socket.socket(family, socket.SOCK_STREAM) as connection:
-            connection.settimeout(5)
-            connection.connect(addresses[0][4])
-            with context.wrap_socket(connection, server_hostname=host) as tls:
-                # Do not ask the server to close: closure must follow parser rejection.
-                tls.sendall(
-                    f"GET /api/v1/status HTTP/1.1\r\nHost: {host}\r\n".encode()
-                    + b"X-Oversized: synthetic-non-reflectable-marker-"
-                    + b"a" * (32 * 1024)
-                    + b"\r\n\r\n"
-                )
-                with http.client.HTTPResponse(tls) as response:
-                    response.begin()
-                    assert response.status == 431
-                    assert response.getheader("Content-Type") == "text/plain; charset=utf-8"
-                    assert response.getheader("Connection", "").lower() == "close"
-                    # This fixed Go parser response distinguishes it from a routed 431.
-                    assert response.read(121) == b"431 Request Header Fields Too Large"
-                    assert response.read(1) == b""
-                assert tls.recv(1) == b""
+        for headers, status, body in cases:
+            with socket.socket(family, socket.SOCK_STREAM) as connection:
+                connection.settimeout(5)
+                connection.connect(addresses[0][4])
+                with context.wrap_socket(connection, server_hostname=host) as tls:
+                    # Closure must follow parser rejection, without a Connection: close request.
+                    tls.sendall(b"GET /api/v1/status HTTP/1.1\r\n" + headers + b"\r\n")
+                    with http.client.HTTPResponse(tls) as response:
+                        response.begin()
+                        assert response.status == status
+                        assert response.getheader("Content-Type") == "text/plain; charset=utf-8"
+                        assert response.getheader("Connection", "").lower() == "close"
+                        assert response.read(121) == body
+                        assert response.read(1) == b""
+                    assert tls.recv(1) == b""
     with httpx.Client(verify=context, timeout=5, follow_redirects=False) as client:
         recovered = client.get(candidate_url + "/api/v1/status")
         assert recovered.status_code == 200
         assert recovered.json()["version"] == os.environ["R001_EXPECTED_BUILD_VERSION"]
         assert_protected(recovered)
+
+
+def test_routed_authority_and_framing_errors_keep_headers(candidate_url: str) -> None:
+    host = candidate_url.removeprefix("https://")
+    context = ssl.create_default_context(cafile=os.environ["R001_TEST_CA"])
+    cases = (
+        b"Host: outside.invalid\r\nConnection: close\r\n\r\n",
+        f"Host: {host}\r\n".encode()
+        + b"Content-Length: 0\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n",
+    )
+    for family in (socket.AF_INET, socket.AF_INET6):
+        addresses = socket.getaddrinfo(host, 443, family, socket.SOCK_STREAM)
+        assert addresses
+        for request in cases:
+            with socket.socket(family, socket.SOCK_STREAM) as connection:
+                connection.settimeout(5)
+                connection.connect(addresses[0][4])
+                with context.wrap_socket(connection, server_hostname=host) as tls:
+                    tls.sendall(b"GET /api/v1/status HTTP/1.1\r\n" + request)
+                    with http.client.HTTPResponse(tls) as response:
+                        response.begin()
+                        assert response.status == 400
+                        assert response.getheader("Cache-Control") == "no-store"
+                        assert (
+                            response.getheader("Strict-Transport-Security")
+                            == "max-age=31536000; includeSubDomains"
+                        )
+                        assert response.getheader("X-Content-Type-Options") == "nosniff"
+                        assert response.getheader("Referrer-Policy") == "no-referrer"
+                        for directive in (
+                            "object-src 'none'",
+                            "base-uri 'none'",
+                            "frame-ancestors 'none'",
+                        ):
+                            assert directive in response.getheader("Content-Security-Policy", "")
+                        assert json.loads(response.read(121)) == {
+                            "code": "bad_request",
+                            "message": "Invalid request",
+                        }
 
 
 def test_status_over_both_address_families(candidate_url: str) -> None:
