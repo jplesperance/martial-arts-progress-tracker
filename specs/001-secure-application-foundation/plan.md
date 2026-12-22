@@ -2,7 +2,7 @@
 
 **Branch**: `feature/001-secure-application-foundation` | **Date**: 2026-12-16 | **Spec**: [spec.md](spec.md) (Approved)
 
-**Input**: `specs/001-secure-application-foundation/spec.md` at `ab9b6cd7384cee26bba4fc76c24ad3f80fdeb6b3`, including eight maintainer-confirmed clarifications at that revision and the subsequent approved dual-stack clarification on 2026-12-17. **Plan status**: Approved R001 design and feature-specific engineering controls on 2026-12-18 after task generation and analysis. G02 and IMPLEMENT entry recorded in validation.md; G03–G05 verification remains pending.
+**Input**: `specs/001-secure-application-foundation/spec.md` at `ab9b6cd7384cee26bba4fc76c24ad3f80fdeb6b3`, including eight maintainer-confirmed clarifications at that revision and the subsequent approved dual-stack clarification on 2026-12-17. **Plan status**: Approved R001 design and feature-specific engineering controls on 2026-12-18 after task generation and analysis. G02 and IMPLEMENT entry recorded in validation.md; G03 implementation verification passed on the exact candidate recorded in V079–V083; G04/G05 remain pending.
 
 ## Summary
 
@@ -167,7 +167,7 @@ Use ASVS 5.0.0 Level 2 as proposed risk-based target for this local application 
 
 ## Python Engineering Standards Check
 
-Constitution 1.0.0 approved. Engineering standards 0.1.0 remain proposed. The R001-specific controls below are approved by the maintainer as the feature implementation baseline on 2026-12-18; actual enforcement and verification remain pending. Preserve all mandatory constitution and stricter approved obligations. Commands and current toolchain are documented in [quickstart.md](quickstart.md).
+Constitution 1.0.0 approved. Engineering standards 0.1.0 remain proposed. The R001-specific controls below are approved by the maintainer as the feature implementation baseline on 2026-12-18; G03 verification is complete; actual integration/release enforcement remains pending. Preserve all mandatory constitution and stricter approved obligations. Commands and current toolchain are documented in [quickstart.md](quickstart.md).
 
 | Controls | Applicability / scope | Planned enforcement and evidence |
 |---|---|---|

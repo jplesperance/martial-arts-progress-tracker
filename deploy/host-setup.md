@@ -156,6 +156,6 @@ Recheck the stored installation identity and synthetic marker in the isolated
 acceptance environment before recording replacement success.
 
 Do not run bare Compose start or bypass the guard. After reboot the operator
-must locally unlock and mount the expected volume before guarded start. Local maintenance and replacement behavior have passed prior isolated packaged checks. Rerun required acceptance against each affected candidate.
+must locally unlock and mount the expected volume before guarded start. Local maintenance, replacement and protected recovery behavior passed exact final isolated G03 packaged checks. Rerun required acceptance against each affected integration or release candidate.
 All actual packaged ingress, mTLS, protected storage, reboot and Firefox tests
 remain required by the [validation guide](../specs/001-secure-application-foundation/quickstart.md).
