@@ -1,0 +1,175 @@
+#!/bin/bash
+# Local operator only. Profile values are data; never source a profile.
+fail() {
+    printf 'r001 operator: %s\n' "$1" >&2
+    exit "${2:-2}"
+}
+
+operate_guarded_service() {
+    local firewall=$1
+    if [[ "$operation" == migrate || "$operation" == replace ]]; then
+        "${compose[@]}" stop || fail 'service stop failed' 1
+    fi
+
+    if [[ "$operation" == init || "$operation" == migrate ]]; then
+        running=$("${compose[@]}" ps --status running -q app) || fail 'cannot verify stopped service' 1
+        [[ -z "$running" ]] || fail 'application must be stopped' 3
+        "${compose[@]}" run --rm --no-deps --pull never app "$operation" "${maintenance_args[@]}"
+        return $?
+    fi
+
+    "$firewall" || fail 'approved firewall rules not verified'
+    "${compose[@]}" config --quiet || fail 'invalid compose configuration'
+    recreate=()
+    [[ "$operation" != replace ]] || recreate=(--force-recreate)
+    if ! "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 60 "${recreate[@]}" ||
+       ! "${compose[@]}" exec -T app python -m martial_arts_tracker check; then
+        "${compose[@]}" stop || fail 'failed to stop unready service' 1
+        fail 'service unavailable' 1
+    fi
+}
+
+# Sourcing exposes the operation dispatcher for local boundary tests only.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
+set -euo pipefail
+umask 077
+
+[[ $# == 5 || $# == 7 ]] || fail 'invalid command arguments'
+[[ $1 == --env-file && $3 == --project-name ]] || fail 'invalid command arguments'
+maintenance_args=()
+if [[ $# == 7 ]]; then
+    [[ $5 == migrate && $6 == --recover && $7 =~ ^\.pre-migrate-[a-zA-Z0-9_]+$ ]] || fail 'invalid recovery arguments'
+    maintenance_args=("$6" "$7")
+fi
+profile=$2
+project=$4
+operation=$5
+[[ $project =~ ^r001-[a-z0-9][a-z0-9-]{0,30}$ ]] || fail 'invalid project name'
+case "$operation" in
+    init|start|stop|status|migrate|replace) ;;
+    *) fail 'invalid operation' ;;
+esac
+
+[[ -f "$profile" && ! -L "$profile" ]] || fail 'invalid profile'
+[[ $profile == /* && $(realpath -e -- "$profile") == "$profile" ]] || fail 'invalid profile path'
+[[ $(stat -c %u -- "$profile") == "$EUID" && $(stat -c %a -- "$profile") == 600 ]] || fail 'profile must be operator-owned mode 600'
+profile_dir=$(dirname -- "$profile")
+[[ $(stat -c %u -- "$profile_dir") == "$EUID" && $(stat -c %a -- "$profile_dir") == 700 ]] || fail 'profile directory must be operator-owned mode 700'
+
+declare -A values=()
+required=(
+    R001_INSTALLATION_ID R001_HOST_IPV4 R001_HOST_IPV6 R001_TRUSTED_IPV4 R001_TRUSTED_IPV6
+    R001_LAN_INTERFACE R001_VOLUME_UUID R001_MAPPED_DEVICE R001_APP_DIR R001_PROXY_DIR
+    R001_APP_TLS_DIR R001_PROXY_TLS_DIR R001_APP_IMAGE R001_PROXY_IMAGE
+    R001_BACKEND_SUBNET R001_APP_PEER R001_PROXY_PEER R001_INGRESS_SUBNET R001_PROXY_INGRESS
+    R001_INGRESS_SUBNET6 R001_PROXY_INGRESS6
+)
+while IFS= read -r entry || [[ -n "$entry" ]]; do
+    [[ -z "$entry" || "$entry" == \#* ]] && continue
+    [[ "$entry" =~ ^(R001_[A-Z0-9_]+)=([a-zA-Z0-9_./:@,+-]+)$ ]] || fail 'invalid profile value'
+    key=${BASH_REMATCH[1]}
+    value=${BASH_REMATCH[2]}
+    allowed=false
+    for candidate in "${required[@]}"; do [[ "$key" == "$candidate" ]] && allowed=true; done
+    [[ "$allowed" == true && ! -v 'values[$key]' ]] || fail 'invalid or duplicate profile key'
+    values[$key]=$value
+done < "$profile"
+
+for key in "${required[@]}"; do
+    [[ -v 'values[$key]' ]] || fail 'required profile value missing'
+    export "$key=${values[$key]}"
+done
+
+# shellcheck source=/dev/null
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+compose=(docker compose --env-file "$profile" --project-name "$project" -f "$root/compose.yaml")
+lock="$profile_dir/$project.lock"
+[[ ! -L "$lock" ]] || fail 'invalid operator lock'
+exec 9>"$lock"
+flock -n 9 || fail 'operator maintenance in progress' 3
+
+# Stop/status intentionally work even when storage is locked.
+case "$operation" in
+    stop) "${compose[@]}" stop || fail 'service stop failed' 1; exit 0 ;;
+    status)
+        "${compose[@]}" ps || fail 'service status unavailable' 1
+        "${compose[@]}" logs --tail 100 || fail 'diagnostic retrieval failed' 1
+        "${compose[@]}" exec -T app python -m martial_arts_tracker check || exit 1
+        exit 0 ;;
+esac
+
+# Validate network values with the host's standard-library Python, never execute
+# values from the profile. No host paths or configuration values printed.
+python3 -I -c '
+import ipaddress, os, re, uuid
+def require(condition):
+    if not condition:
+        raise ValueError("invalid profile")
+def address(name, version):
+    a=ipaddress.ip_address(os.environ[name])
+    require(a.version==version and not a.is_loopback and not a.is_unspecified and not a.is_multicast)
+    return a
+def network(name, version):
+    n=ipaddress.ip_network(os.environ[name],strict=True)
+    require(n.version==version and n.prefixlen>0)
+    return n
+try:
+    e=os.environ
+    require(str(uuid.UUID(e["R001_INSTALLATION_ID"]))==e["R001_INSTALLATION_ID"])
+    require(re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}",e["R001_LAN_INTERFACE"]))
+    b=network("R001_BACKEND_SUBNET",4)
+    i=network("R001_INGRESS_SUBNET",4)
+    i6=network("R001_INGRESS_SUBNET6",6)
+    t4=network("R001_TRUSTED_IPV4",4)
+    t6=network("R001_TRUSTED_IPV6",6)
+    require(not b.overlaps(i) and not b.overlaps(t4) and not i.overlaps(t4) and not i6.overlaps(t6))
+    require(address("R001_HOST_IPV4",4) in t4 and address("R001_HOST_IPV6",6) in t6)
+    require(address("R001_PROXY_PEER",4) in b and address("R001_APP_PEER",4) in b)
+    require(e["R001_PROXY_PEER"]!=e["R001_APP_PEER"])
+    require(address("R001_PROXY_INGRESS",4) in i and address("R001_PROXY_INGRESS6",6) in i6)
+    require(all(re.fullmatch(r"sha256:[0-9a-f]{64}",e[n]) for n in ("R001_APP_IMAGE","R001_PROXY_IMAGE")))
+except (ValueError, KeyError):
+    raise SystemExit(2)
+' || fail 'invalid network, installation or image configuration'
+
+[[ $R001_MAPPED_DEVICE == /dev/mapper/* && -b "$R001_MAPPED_DEVICE" ]] || fail 'expected protected device unavailable'
+[[ $(lsblk -ndo TYPE "$R001_MAPPED_DEVICE") == crypt ]] || fail 'expected encrypted mapping unavailable'
+for key in R001_APP_DIR R001_PROXY_DIR R001_APP_TLS_DIR R001_PROXY_TLS_DIR; do
+    directory=${values[$key]}
+    [[ $directory == /* && -d "$directory" && $(realpath -e -- "$directory") == "$directory" ]] || fail 'invalid protected directory'
+    [[ $(findmnt -n -o UUID --target "$directory") == "$R001_VOLUME_UUID" ]] || fail 'wrong protected filesystem'
+    source=$(findmnt -n -o SOURCE --target "$directory") || fail 'protected mount unavailable'
+    [[ $(realpath -e -- "$source") == $(realpath -e -- "$R001_MAPPED_DEVICE") ]] || fail 'wrong protected device'
+    mount=$(findmnt -n -o TARGET --target "$directory") || fail 'protected mount unavailable'
+    [[ "$directory" == "$mount/"* && "$mount" != / ]] || fail 'directory is not beneath protected mount'
+    case "$key" in
+        R001_APP_DIR|R001_APP_TLS_DIR) uid=10001 ;;
+        *) uid=10002 ;;
+    esac
+    [[ $(stat -c %u -- "$directory") == "$uid" && $(stat -c %g -- "$directory") == "$uid" && $(stat -c %a -- "$directory") == 700 ]] || fail 'invalid service directory owner or mode'
+done
+directories=("$R001_APP_DIR" "$R001_PROXY_DIR" "$R001_APP_TLS_DIR" "$R001_PROXY_TLS_DIR")
+for ((i=0; i<${#directories[@]}; i++)); do
+    for ((j=i+1; j<${#directories[@]}; j++)); do
+        left=${directories[i]}
+        right=${directories[j]}
+        [[ "$left" != "$right" && "$left" != "$right/"* && "$right" != "$left/"* ]] || fail 'service data paths overlap'
+    done
+done
+# TLS paths are disjoint and all material is explicitly provisioned and protected.
+for entry in "10001:$R001_APP_TLS_DIR:server.crt" "10001:$R001_APP_TLS_DIR:server.key" \
+    "10001:$R001_APP_TLS_DIR:client-ca.crt" "10001:$R001_APP_TLS_DIR:server-ca.crt" \
+    "10001:$R001_APP_TLS_DIR:probe.crt" "10001:$R001_APP_TLS_DIR:probe.key" \
+    "10002:$R001_PROXY_TLS_DIR:proxy.crt" "10002:$R001_PROXY_TLS_DIR:proxy.key" \
+    "10002:$R001_PROXY_TLS_DIR:server-ca.crt"; do
+    IFS=: read -r owner directory name <<< "$entry"
+    path="$directory/$name"
+    [[ -f "$path" && ! -L "$path" && $(stat -c %u -- "$path") == "$owner" && $(stat -c %g -- "$path") == "$owner" ]] || fail 'invalid service TLS material'
+    [[ $(stat -c %a -- "$path") == 600 ]] || fail 'invalid service TLS file permissions'
+done
+for image in "$R001_APP_IMAGE" "$R001_PROXY_IMAGE"; do
+    [[ $(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null) == "$image" ]] || fail 'approved local image missing'
+done
+
+operate_guarded_service "$root/deploy/verify-firewall"

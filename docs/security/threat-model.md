@@ -354,3 +354,7 @@ data flows and deployment layout become available.
   required G04/G05 audit evidence.
 - Disposition: draft ready for maintainer review and feature decomposition. Mandatory
   affected implementation, integration and release gates remain pending.
+
+R001 implements the local HTTPS and mTLS boundary under ADR-006, with the exact parser scope and HTTP/1.1 transport profile amended by ADR-008, ADR-009 and ADR-015. For current test outcomes and remaining gate evidence, see [R001 validation](../../specs/001-secure-application-foundation/validation.md).
+
+R001 G03 control verification completed for exact source `72cf8bfb8133e5c61ca8b0ee8e14cc4d7c8ad335`, with scoped approved R001 parser, removed-disk and manual journald controls and full current dependency review. See V079–V083 in the [validation record](../../specs/001-secure-application-foundation/validation.md). The two approved scoped ASVS gaps require R002 G02 reassessment. G04 and G05 remain pending.

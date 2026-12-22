@@ -1,0 +1,67 @@
+import re
+from pathlib import Path
+
+import yaml
+
+
+def test_ci_uses_immutable_actions_and_always_running_aggregate() -> None:
+    ci = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())
+    jobs = ci["jobs"]
+    required = {
+        "python-quality",
+        "python-tests",
+        "frontend-quality",
+        "security-static",
+        "dependency-audit",
+        "feature-verification",
+    }
+    assert set(jobs["integration-readiness"]["needs"]) == required
+    assert jobs["integration-readiness"]["if"] == "always()"
+    for path in Path(".github/workflows").glob("*.yml"):
+        workflow = yaml.safe_load(path.read_text())
+        assert workflow["permissions"] == {"contents": "read"}
+        for action in re.findall(r"uses:\s*([^\s]+)", path.read_text()):
+            assert re.search(r"@[0-9a-f]{40}$", action) or action.startswith("./.github/workflows/")
+    assert (
+        "release-verification"
+        in yaml.safe_load(Path(".github/workflows/release.yml").read_text())["jobs"]
+    )
+
+
+def test_gate_workflows_use_candidate_events_and_fresh_release_gate() -> None:
+    ci = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())
+    assert "pull_request" in ci["on"] and "merge_group" in ci["on"]
+    assert ci["jobs"]["feature-verification"]["needs"] == "dependency-audit"
+    assert "aggregate" in ci["jobs"]["feature-verification"]["steps"][-3]["run"]
+    release = yaml.safe_load(Path(".github/workflows/release.yml").read_text())
+    assert release["jobs"]["release-verification"]["with"]["gate"] == "G05"
+
+
+def test_public_ci_uploads_only_encrypted_successful_candidate_evidence() -> None:
+    ci = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())
+    for name in ("security-static", "dependency-audit"):
+        steps = ci["jobs"][name]["steps"]
+        uploads = [
+            step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")
+        ]
+        assert len(uploads) == 1
+        if name == "dependency-audit":
+            assert "if" not in uploads[0]
+        else:
+            assert uploads[0]["if"] == "always() && steps.seal-static.outcome == 'success'"
+        assert uploads[0]["with"]["path"].endswith(".tar.gpg")
+        assert any("transport.sh seal" in step.get("run", "") for step in steps)
+    review_job = ci["jobs"]["feature-verification"]
+    assert "r001-isolated-review" in review_job["environment"]
+    assert "head.repo.full_name == github.repository" in review_job["if"]
+    decrypt = next(
+        step for step in review_job["steps"] if "R001_EVIDENCE_PRIVATE_KEY" in step.get("env", {})
+    )
+    assert "secrets.R001_EVIDENCE_PRIVATE_KEY" in decrypt["env"]["R001_EVIDENCE_PRIVATE_KEY"]
+    assert "sha256sum --check" in decrypt["run"] and "git show" in decrypt["run"]
+    assert all(
+        "R001_EVIDENCE_PRIVATE_KEY" not in step.get("env", {})
+        for name, job in ci["jobs"].items()
+        if name != "feature-verification"
+        for step in job["steps"]
+    )

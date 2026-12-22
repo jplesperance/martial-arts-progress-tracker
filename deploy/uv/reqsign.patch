@@ -1,0 +1,35 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index cf2a7dc..26d0f9e 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -259 +259 @@ regex-automata = { version = "0.4.8", default-features = false, features = [
+-reqsign = { version = "0.20.0", features = [
++reqsign = { version = "=0.21.0", features = [
+@@ -263,0 +264 @@ reqsign = { version = "0.20.0", features = [
++  "default-crypto",
+diff --git a/crates/uv-auth/src/credentials.rs b/crates/uv-auth/src/credentials.rs
+index a3260f6..8872c74 100644
+--- a/crates/uv-auth/src/credentials.rs
++++ b/crates/uv-auth/src/credentials.rs
+@@ -799 +799 @@ mod tests {
+-        let signer = reqsign::azure::default_signer().with_credential_provider(
++        let signer = reqsign::azure::default_signer(reqsign::default_context()).with_credential_provider(
+@@ -822 +822 @@ mod tests {
+-        let signer = reqsign::aws::default_signer("s3", "us-east-1")
++        let signer = reqsign::aws::default_signer(reqsign::default_context(), "s3", "us-east-1")
+@@ -843 +843 @@ mod tests {
+-            reqsign::azure::default_signer().with_credential_provider(EmptyAzureCredentialProvider);
++            reqsign::azure::default_signer(reqsign::default_context()).with_credential_provider(EmptyAzureCredentialProvider);
+diff --git a/crates/uv-auth/src/providers.rs b/crates/uv-auth/src/providers.rs
+index 4582e22..8115138 100644
+--- a/crates/uv-auth/src/providers.rs
++++ b/crates/uv-auth/src/providers.rs
+@@ -108 +108 @@ impl S3EndpointProvider {
+-        reqsign::aws::default_signer("s3", &region)
++        reqsign::aws::default_signer(reqsign::default_context(), "s3", &region)
+@@ -149 +149 @@ impl GcsEndpointProvider {
+-        reqsign::google::default_signer("storage.googleapis.com")
++        reqsign::google::default_signer(reqsign::default_context(), "storage.googleapis.com")
+@@ -190 +190 @@ impl AzureEndpointProvider {
+-        reqsign::azure::default_signer()
++        reqsign::azure::default_signer(reqsign::default_context())

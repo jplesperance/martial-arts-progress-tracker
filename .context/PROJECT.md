@@ -113,3 +113,49 @@
   verification. These are design recommendations, pending maintainer approval. The
   G02 post-task/analysis decision, actual host settings, CI configuration, acceptance and
   runtime evidence remain pending. G03–G05 have not run. R002–R012 remain Approved.
+
+
+### R001 analysis remediation (2026-12-17)
+
+The task plan now includes an explicit T001 G02 preflight before implementation
+setup, a bounded T002–T044 G03 implementation scope, same-change documentation
+and contract verification, separate candidate-specific G04/G05 evidence and the
+[ASVS 5.0.0 verification matrix](../specs/001-secure-application-foundation/security-verification.md).
+Existing approved specification and contextual architecture/data-model decisions
+are preserved. The maintainer subsequently approved trusted-LAN IPv4/IPv6,
+internal mTLS, tracker.home.arpa with HSTS, protected host journald and manual
+review and remediation targets. The maintainer subsequently approved the two
+R001-only ASVS target gaps: retain conventional LUKS2 with required integrity and
+recovery controls (V11.3.3) and protected journald/manual review with bounded
+retention and documented escalation (V16.4.3). Reassess authenticated storage and
+logging separation at R002 G02 before account data/authenticated activity; the
+R001 approval does not extend to R002. On 2026-12-18 the maintainer confirmed the approved Ubuntu 24.04 amd64/Docker
+28+ reference target, GitHub Actions and bounded protected journald. R001
+ADR-006 and feature-specific engineering controls are approved, CHK041–044
+requirements-quality re-review and T001 are complete, and G02 / IMPLEMENT
+entry are recorded in the [validation index](../specs/001-secure-application-foundation/validation.md).
+The existing workstation is an authoring environment; verify bootstrap
+artifacts before dependency resolution in T002/T003/T004, actual isolated
+host profile and controls at T024–T032, actual CI before G04, and home-server
+configuration before authorized deployment. On 2026-12-18 R001 entered Implementing: verified bootstrap tools, Python and frontend locks, the local application and SQLite foundation, read-only HTTP API, React shell and guarded deployment configuration. T001–T024 have recorded local evidence. On 2026-12-21 Docker became accessible on the Parrot authoring workstation, and the pinned app image built and passed preliminary offline smoke together with the pinned Caddy version check (V029). T025/T026 still require the approved isolated Ubuntu/Docker reference profile. The maintainer authorized local persistence, maintenance and verification/CI coding while isolated acceptance remains pending. V030–V034 record the continuation: local persistence/maintenance and candidate-build/coverage tooling tasks completed, verification/CI tooling authored with remaining candidate/disposition and protected review integration work. T025/T026/T032 and T038 onward remain pending. G03 is blocked; G04/G05 remain NOT RUN. See the feature validation record and implementation handoff.
+
+
+### R001 reference profile revision (2026-12-21)
+
+The maintainer approved Ubuntu 26.04.1 LTS amd64 as the revised isolated reference OS in [ADR-007](../docs/adr/007-r001-reference-profile-revision.md). Docker minimum, compatible Compose, reference resources, trust boundaries and all acceptance and security controls remain binding. Verified the feature branch is published and cloned at `63fe0c3ced337fe238ff64c4f395799ec67382ba`, with the baseline locked tests reproduced on the supplied authoring host. Actual isolated runtime verification remains pending, as recorded in the feature validation index. The existing host has an unrelated service; avoid altering its global configuration or rebooting it.
+
+The maintainer subsequently authorized a dedicated 2-vCPU/4-GiB Ubuntu 26.04.1 guest on the test host. Isolated reference provisioning and candidate B (`70724a5aaae0553a3e34b7b3a8cace93caa4a0bb`) testing are recorded in V038–V044. The IPv6 neighbor-discovery correction passed verified trusted dual-family HTTPS. Actual mTLS, denial paths, encrypted-storage recovery, Firefox diagnostic runs and offline reboot were exercised. G03 remains blocked by the packaged HTTP 431 pre-routing error header mismatch, outstanding vulnerability remediation/review and remaining candidate evidence. Local overall and per-file coverage floors passed in V044. Review the validation artifact before resuming. The guest remains available with the synthetic disk locked, services stopped and guest WAN restored for further candidate builds.
+
+On 2026-12-21 the maintainer approved the narrowly scoped Caddy parser-generated HTTP 431 header exception in [ADR-008](../docs/adr/008-r001-caddy-parser-431.md), recorded against reviewed design digests in V045. All routed responses retain applicable security/cache headers. Actual candidate verification and remaining G03 supply-chain, journal and review gates are required.
+
+Candidate `1d559f4cef5d397c8000f67ab72b743ac85088b6` passed ADR-008 on both families, formal online/offline/restart/reboot Firefox and packaged HTTP checks (V046), zero upstream traffic on independent parser 431 attempts and unchanged storage. Additional required malformed HTTP/1.1 requests exposed separate parser 400/501 errors lacking headers (V047), pending explicit maintainer resolution. G03 remains blocked.
+
+On 2026-12-22 UTC, the maintainer approved the enumerated Caddy parser 400/501 provision in [ADR-009](../docs/adr/009-r001-caddy-parser-400-501.md). The Python base was pinned to official Debian Trixie at the same CPython 3.13.18 to address CVE-2025-7458, with unused system pip removed from derived Python stages. V051/V052 record actual remediated candidate d0f5ab1 packaged and storage acceptance and T025/T026/T032 completion. The full G03 gate remains blocked pending remaining image findings, verification-tool/independent review and protected evidence. V053 documents a repeat-build stage-tag collision and correction; do not reuse source-only stage tags.
+
+V056–V059 record the corrected unique stage tags verified by two clean builds of `4268fbdb3ba666bc45b3257fd75ce6e17636ea5a`, successful exact-candidate audit retry and maintainer-approved non-applicability for the single remaining critical CVE-2023-45853 in the verified Node base/frontend stage. The other 574 grouped findings remain open. 37/44 G03 tasks are checked; T038–T044 remain outstanding. The exact current restricted audit and partial-review locations are in the validation record.
+
+ADR-010 and V060–V065 record the approved switch to official Alpine 3.25/musl images for Python runtime/build and Node frontend build. Exact pins in `deploy/toolchain.lock.json`; unchanged Python/Node versions/application locks. Audit verifies both musl builder and glibc host npm graphs and registry signatures. Two retained clean builds and actual Alpine candidate `3cf7214f119358f6ae9af0a6df7cbeb26d9e4139` packaged/offline/recovery acceptance passed. Fresh exact V065 audit yielded 13 runtime and 111 grouped overall findings (53 high, zero critical). G03 remains blocked on individual vulnerability and independent review evidence, T038–T044. Test guest services stopped, disposable disk locked and WAN restored.
+
+ADR-011/012 and V066–V070 capture the signed Alpine security patches and locked custom Caddy 2.11.9 source build with Go 1.27.5. The maintainer approved ADR-013 (static uv 0.14.0 on Rust 1.100.1 with patched RSA), ADR-014 (native pnpm 12.30.1 and Node 26.15.1 LTS with the same frontend package identities), ADR-015 (enumerated parser exceptions and HTTPS HTTP/1.1 only), and ADR-016 (patched standalone scanner source builds). Independent source and linked graph evaluations and narrow maintainer-approved non-applicability scopes are recorded in V071–V075. Actual source-based scanners, both independent clean builds, full isolated acceptance, fresh candidate audits and reviewed aggregate G03 evidence remain required. The dedicated guest system disk was expanded to 80 GiB; its separate disposable encrypted volume was verified unchanged, stopped and locked before the new candidate.
+
+**Current R001 status (2026-12-22 UTC): G03 PASS, T001–T044 complete.** Exact validated clean source `72cf8bfb8133e5c61ca8b0ee8e14cc4d7c8ad335`; immutable candidate A SHA `fefa51ef732c8a6482f5365c751f5a6bc78341327426fde4ae2888669a6cc8a4`, B `32fd9a8a116adba5029e53b941e877b9826dfcddaafe6029bd38b802dfa153b0`, audit `60fb36a7fc501aae182ec019f4d4aa916b6eb5f941cd31e22812979d36c8beec`, review index `f6bc223b850ff07d1b22515b6cd28bd97d911c11580dc68cd8b085d54c279a8a`. See V079–V083 of R001 validation for protected locators, actual aggregate PASS and exact task acceptance. All six derived images and linked standalone scanner graphs clean; 43 matching source/base non-applicabilities specifically approved, raw findings retained. G04/G05 pending, roadmap Validating. R002 cannot start implementation until actual R001 integration or approved alternative; reassess V11.3.3 and V16.4.3 at R002 G02. Dedicated guest remains stopped with disposable marker removed and volume locked, WAN restored. Earlier blocked context entries are historical.

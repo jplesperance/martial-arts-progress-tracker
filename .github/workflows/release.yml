@@ -1,0 +1,13 @@
+name: R001 release verification
+'on':
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release-verification:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      gate: G05

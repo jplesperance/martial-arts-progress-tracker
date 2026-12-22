@@ -1,0 +1,174 @@
+{
+	admin off
+	persist_config off
+	auto_https disable_redirects
+	skip_install_trust
+	servers {
+		protocols h1
+		max_header_size 16KB
+		timeouts {
+			read_header 5s
+			read_body 5s
+			write 15s
+			idle 30s
+		}
+	}
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+}
+
+(bad_request) {
+	header Cache-Control no-store
+	@status path /api/v1/status
+	handle @status {
+		header Content-Type application/json
+		respond "{\"code\":\"bad_request\",\"message\":\"Invalid request\"}" 400
+	}
+	handle {
+		respond "Invalid request" 400
+	}
+}
+
+https://tracker.home.arpa:8443 {
+	tls internal
+	route {
+		@untrusted not remote_ip {$R001_TRUSTED_IPV4} {$R001_TRUSTED_IPV6}
+		abort @untrusted
+		import security_headers
+		@invalid_authority not header_regexp Host (?i)^tracker[.]home[.]arpa(:443)?$
+		handle @invalid_authority {
+			import bad_request
+		}
+		@invalid_origin {
+			header Origin *
+			expression `{http.request.header.Origin} != 'https://tracker.home.arpa'`
+		}
+		handle @invalid_origin {
+			import bad_request
+		}
+		@invalid_connection {
+			header Connection *
+			expression `!{http.request.header.Connection}.matches('(?i)^ *(close|keep-alive) *$')`
+		}
+		handle @invalid_connection {
+			import bad_request
+		}
+		@forwarded header Forwarded *
+		handle @forwarded {
+			import bad_request
+		}
+		@forwarded_for header X-Forwarded-For *
+		handle @forwarded_for {
+			import bad_request
+		}
+		@forwarded_host header X-Forwarded-Host *
+		handle @forwarded_host {
+			import bad_request
+		}
+		@forwarded_proto header X-Forwarded-Proto *
+		handle @forwarded_proto {
+			import bad_request
+		}
+		request_body {
+			max_size 16384
+		}
+		reverse_proxy https://app:8000 {
+			@upstream_unavailable status 502 503 504
+			handle_response @upstream_unavailable {
+				header Cache-Control no-store
+				@api path /api/v1/status
+				handle @api {
+					header Content-Type application/json
+					respond "{\"code\":\"unavailable\",\"message\":\"Service unavailable\"}" 503
+				}
+				handle {
+					respond "Service unavailable" 503
+				}
+			}
+			header_up Host {http.request.hostport}
+			header_up -Forwarded
+			header_up -X-Forwarded-For
+			header_up -X-Forwarded-Host
+			header_up -X-Forwarded-Proto
+			transport http {
+				tls
+				tls_server_name app
+				tls_trust_pool file /run/r001-tls/server-ca.crt
+				tls_client_auth /run/r001-tls/proxy.crt /run/r001-tls/proxy.key
+				dial_timeout 3s
+				response_header_timeout 15s
+			}
+		}
+	}
+	handle_errors 400 {
+		import security_headers
+		import bad_request
+	}
+	handle_errors 405 {
+		import security_headers
+		header Cache-Control no-store
+		@api path /api/v1/status
+		handle @api {
+			header Allow GET
+			header Content-Type application/json
+			respond "{\"code\":\"method_not_allowed\",\"message\":\"Method not allowed\"}" 405
+		}
+		handle {
+			header Allow "GET, HEAD"
+			respond "Method not allowed" 405
+		}
+	}
+	handle_errors 413 {
+		import security_headers
+		header Cache-Control no-store
+		@api path /api/v1/status
+		handle @api {
+			header Content-Type application/json
+			respond "{\"code\":\"request_too_large\",\"message\":\"Request too large\"}" 413
+		}
+		handle {
+			respond "Request too large" 413
+		}
+	}
+	handle_errors 431 {
+		import security_headers
+		header Cache-Control no-store
+		respond "Headers too large" 431
+	}
+	handle_errors {
+		import security_headers
+		header Cache-Control no-store
+		@status path /api/v1/status
+		handle @status {
+			header Content-Type application/json
+			respond "{\"code\":\"unavailable\",\"message\":\"Service unavailable\"}" 503
+		}
+		handle {
+			respond "Service unavailable" 503
+		}
+	}
+}
+
+https://:8443 {
+	tls internal
+	@untrusted not remote_ip {$R001_TRUSTED_IPV4} {$R001_TRUSTED_IPV6}
+	abort @untrusted
+	import security_headers
+	header Cache-Control no-store
+	@api path /api/v1/status
+	handle @api {
+		header Content-Type application/json
+		respond "{\"code\":\"bad_request\",\"message\":\"Invalid request\"}" 400
+	}
+	handle {
+		respond "Invalid authority" 400
+	}
+}

@@ -17,13 +17,13 @@ individual requirement rows remain Draft. The maintainer explicitly approved the
 R001–R012 feature scopes, priorities and hard dependencies on 2026-12-16. All features are P0
 because they deliver required first-release capabilities or necessary foundations.
 The dependency graph controls sequencing. Each feature must pass its applicable gates.
-No integrated application capability is present. R001 has an approved specification with confirmed clarifications and a proposed implementation plan.
+R001 has completed G03 implementation verification and is Validating, with the reviewed exact candidate and actual isolated acceptance recorded. G04 integration-readiness and G05 release remain pending. No integration revision exists. See the [R001 validation record](../specs/001-secure-application-foundation/validation.md).
 
 ## Feature Registry
 
 | ID | Feature | Priority | Dependencies | Status | Spec Directory | Integration Revision |
 | --- | --- | --- | --- | --- | --- | --- |
-| R001 | Secure application foundation | P0 | — | Planning | [specs/001-secure-application-foundation](../specs/001-secure-application-foundation/spec.md) | — |
+| R001 | Secure application foundation | P0 | — | Validating | [specs/001-secure-application-foundation](../specs/001-secure-application-foundation/spec.md) | — |
 | R002 | Local accounts and authorization foundation | P0 | R001 | Approved | — | — |
 | R003 | Style curricula and membership | P0 | R002 | Approved | — | — |
 | R004 | Configurable progression standards and revisions | P0 | R003 | Approved | — | — |
@@ -99,7 +99,7 @@ scope and acceptance outcomes rather than implementation tasks.
 - **Threats to address.** TH-001, TH-008, TH-018 (active server disk), TH-022, TH-023, TH-024, TH-025, TH-026, TH-027 in the applicable feature scope. R011 retains responsibility for the USB backup and recovery boundary under TH-018.
 - **Acceptance outcomes.** An identifiable first-release foundation candidate runs in an authorized Ubuntu Docker test environment. The ready browser shell is usable within five seconds of fresh navigation with and without internet access. Controlled synthetic persistence survives container replacement, remains protected from removed-disk access, and is accessible after authorized offline local unlocking following a server reboot. A fresh app has no curriculum or practice data. See the feature specification for complete acceptance scenarios.
 - **Open decisions and coordination.** OQ-02/03/05; TM-D01/05/07/08. Resolve framework/runtime and deployment choices, applicable approved engineering controls, Spec Kit gate alignment, and CI enforcement. Release authorization remains separate.
-- **Spec directory and evidence.** [Approved specification](../specs/001-secure-application-foundation/spec.md), [requirements quality checklist](../specs/001-secure-application-foundation/checklists/requirements.md), [proposed plan](../specs/001-secure-application-foundation/plan.md) and [validation index](../specs/001-secure-application-foundation/validation.md) on `feature/001-secure-application-foundation`. Phase 0 research and Phase 1 design artifacts complete. G02 final approval, task generation/analysis and execution evidence remain pending.
+- **Spec directory and evidence.** [Approved specification](../specs/001-secure-application-foundation/spec.md), [requirements quality checklist](../specs/001-secure-application-foundation/checklists/requirements.md), [approved plan](../specs/001-secure-application-foundation/plan.md) and [validation index](../specs/001-secure-application-foundation/validation.md) on `feature/001-secure-application-foundation`. Phase 0 research and Phase 1 design artifacts complete. G02 and IMPLEMENT preflight approved on 2026-12-18; T001 complete. Implementation started 2026-12-18; T001–T044 complete and G03 passed 2026-12-22 UTC on source `72cf8bfb8133e5c61ca8b0ee8e14cc4d7c8ad335`, with both independently built candidates, actual isolated acceptance and reviewed current dependency, tool, security and contract evidence. T045–T048 await G04 integration-readiness, actual integration and release. R002 prerequisite integration remains pending.
 
 ### R002 — Local accounts and authorization foundation
 
@@ -111,7 +111,7 @@ scope and acceptance outcomes rather than implementation tasks.
 - **Shared interfaces, data and security impacts.** ADR-002; tests for invalid credentials, revoked sessions, CSRF, direct role escalation and operator-only account administration.
 - **Threats to address.** TH-001, TH-002, TH-003, TH-004, TH-005, TH-006, TH-013, TH-024, TH-025, TH-027 in the applicable feature scope.
 - **Acceptance outcomes.** Provision and sign in with separate student/instructor accounts from the home-network test client while external internet is unavailable. Invalid credentials and a student attempting an instructor-only protected operation are denied. Logout/expiry invalidates the session.
-- **Open decisions and coordination.** OQ-03; TM-D01/02/07. Set provisioning/reset, session and credential policy, access matrix and protected security-event scope. Style object tests are added when those resources exist.
+- **Open decisions and coordination.** OQ-03; TM-D01/02/07. Set provisioning/reset, session and credential policy, access matrix and protected security-event scope. Reassess the R001-only [ASVS V11.3.3 and V16.4.3 dispositions](../specs/001-secure-application-foundation/validation.md#approved-r001-asvs-target-gap-dispositions) at R002 G02 before account data or authenticated activity, including authenticated-storage feasibility and logging separation/detection/escalation. Style object tests are added when those resources exist.
 - **Spec directory and evidence.** Pending feature selection, specification and execution.
 
 ### R003 — Style curricula and membership
@@ -346,3 +346,6 @@ flowchart TD
 | 2026-12-16 | R001 | Clarification completed within Specifying | Specification status was Approved when clarification began. Maintainer confirmed the trusted LAN boundary, offline restart, explicit first-time storage initialization, Firefox acceptance and local health/log review. Requirements-quality checklist revalidated. Planning remains pending. |
 | 2026-12-16 | R001 | Second clarification completed within Specifying | Maintainer confirmed removed-disk data protection, offline manual local unlock after a full server reboot and a five-second ready-shell navigation limit. Active server disk protection under TH-018 is assigned to R001. R011 retains USB backup and recovery scope. |
 | 2026-12-16 | R001 | Specifying → Planning | Maintainer invoked `$speckit-plan` after the approved specification was committed (`ab9b6cd`). Phase 0 research and Phase 1 design produced candidate architecture, threat/design review and validation strategy. Proposed ADR-006/settings, task/analysis and final G02 decision remain pending. |
+| 2026-12-18 | R001 | Planning — IMPLEMENT entry ready | Maintainer approved reference Ubuntu/Docker, GitHub Actions, bounded protected journal and final T001; G02 recorded in feature validation. |
+| 2026-12-18 | R001 | Planning → Implementing | Maintainer invoked `$speckit-implement`; T001–T024 completed with local evidence, T025 packaging acceptance blocked by lack of accessible authorized isolated Docker host. G03 remains blocked. |
+| 2026-12-22 UTC | R001 | Implementing → Validating | G03 PASS, T001–T044 complete. Exact candidate evidence V079–V083 in R001 validation; G04/G05 remain pending. |

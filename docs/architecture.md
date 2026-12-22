@@ -1,6 +1,6 @@
 # Application Architecture
 
-Status: Draft | Owner: TBD | Last reviewed: TBD | Evidence revision: TBD
+Status: Approved | Owner: Jesse Lesperance | Last reviewed: 2026-12-17 | Evidence revision: `1a0f930` plus maintainer approval metadata in the working tree
 
 ## Architectural drivers
 The project initiator confirmed React for the UI, Python for the backend, SQLite
@@ -14,17 +14,34 @@ Framework selection, runtime versions, container layout, persistent storage path
 and the API contract remain design decisions.
 
 ## System context
-Describe actors, external systems, data and trust boundaries. Replace this placeholder with a verified or explicitly proposed Mermaid diagram.
+The diagram describes the confirmed first-release product boundaries and the
+approved R001 deployment refinement in [ADR-006](adr/006-r001-foundation-design.md).
+Actor roles, the local deployment and separate external handoffs are approved
+inception constraints. The specific component configuration and security controls
+were approved for R001 G02 on 2026-12-18; no implemented deployment is evidenced.
 
 ```mermaid
 flowchart LR
-    U[Actor TBD] --> S[System TBD]
-    S --> E[External dependency TBD]
+    S[Practitioner / instructor browser] -->|Trusted IPv4/IPv6 LAN HTTPS| P[Local application ingress]
+    P -->|Internal mTLS| A[Bundled React and Python application]
+    A --> DB[(Protected SQLite storage)]
+    O[Home-server operator] -->|Local guarded operations| DB
+    O -->|Future R011 backup and restore| USB[(External USB)]
+    S -->|Future R008 private video reference| Y[YouTube]
+    S -->|Future R010 Markdown download| M[Obsidian]
 ```
 
 ## Component / runtime inventory
 | Component | Responsibility | Interface | Data owned | Trust zone | State / evidence |
 |---|---|---|---|---|---|
+| Trusted LAN browser | Access the local shell, later account-specific practice and grading | Same-origin HTTPS | Local transient presentation | Trusted LAN client, still untrusted requests | First-release access confirmed; R001 G03 isolated browser acceptance verified |
+| Local ingress | Caddy proxy terminates browser TLS and enforces the approved ingress boundary | HTTPS with HTTP/1.1 to tracker.home.arpa on trusted IPv4/IPv6; mTLS to backend | Restricted local TLS/CA material | Proxy-specific service identity and mount | ADR-006/015 approved R001 design; G03 dual-family host and transport verified |
+| Application | Bundled React/Python service with minimal R001 status and shell, subsequent domain features | Versioned JSON, browser routes, local operator commands | Application state and controlled diagnostics sent to protected host journald | Restricted backend service | R001 contracts and design in `specs/001-secure-application-foundation/`, implemented; G03 candidate verification passed |
+| SQLite and host storage | Explicit initialized and versioned state; protected persistent store | Reviewed transaction and migration boundary | Installation metadata and later private domain records | App-specific encrypted host-backed store | Approved feature data model/reference profile; G03 isolated storage tests verified |
+| Home-server operator | Local unlock, initialization, health and lifecycle operations | Guarded host commands, no ordinary app privileges | Protected configuration and recovery material | Trusted host operator | Confirmed local operator model; R001 G03 guarded lifecycle and recovery verified |
+| YouTube | External private video playback handoff | Browser-opened reference | Provider-held videos and viewer ACL | External provider | Confirmed future R008 scope |
+| Obsidian | User-managed written log handoff | Downloaded Markdown | Exported logs retained by practitioner | External local file workflow | Confirmed future R010 scope |
+| External USB | Operator-managed persistence recovery | Local backup and restore workflow | Verified recovery copies | Separate protected media boundary | Confirmed future R011 scope |
 
 ## Deployment and operations
 
@@ -66,13 +83,16 @@ decisions. Record material architectural decisions and tradeoffs in the
 [domain model](domain-model.md) and [threat model](security/threat-model.md) for
 the evolving data and access boundaries.
 
-### Proposed foundational ADRs
+### Foundational ADRs and R001 refinement
 
-The following records are pending maintainer approval. They capture candidate designs
-and alternatives under the confirmed first-release constraints.
+ADR-001 through ADR-005 carry Approved status metadata. Their own remaining-work
+sections identify proposed details and unresolved questions that still need the
+relevant feature decision. This architecture's approval records the application-wide
+constraints. ADR-006 separately records the maintainer-approved R001 design and G02 entry; actual G03 runtime verification passed. Integration and release gates remain pending.
 
 - [ADR-001 — Application and deployment topology](adr/001-application-topology.md)
 - [ADR-002 — Local identity and style-scoped authorization](adr/002-identity-and-access.md)
 - [ADR-003 — Progression calculations and curriculum revisions](adr/003-progression-and-rule-versioning.md)
 - [ADR-004 — Atomic promotion, assessment retention and historical recovery](adr/004-promotion-retention-and-recovery.md)
 - [ADR-005 — SQLite persistence, backup and restore](adr/005-sqlite-persistence-and-backup.md)
+- [ADR-006 — R001 foundation design (Approved)](adr/006-r001-foundation-design.md)
