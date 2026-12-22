@@ -28,12 +28,14 @@
   },
   "images": {
     "python": {
-      "reference": "docker.io/library/python:3.13.18-slim-trixie@sha256:493c6c74ffc9a9c235ac232846b1fef2820e08dcdf3ac3218b31a9ca074ff66d",
-      "index_digest": "sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534"
+      "reference": "docker.io/library/python:3.13.18-alpine3.25@sha256:8f4d8ec8d5b2dfa4e337d6d8daf296a1f71203635ba2a1986873e3f617ec8391",
+      "index_digest": "sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e",
+      "libc": "musl"
     },
     "node": {
-      "reference": "docker.io/library/node:24.24.0-bookworm-slim@sha256:987aaf3d2df4ec9686fff519d7a4f88b30843b1eed8576c14a045db49fcced96",
-      "index_digest": "sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8"
+      "reference": "docker.io/library/node:24.24.0-alpine3.25@sha256:315dfd2667ee8871f17e3ff68ceb3712a85c42f50356853103d1d341e7b5fb70",
+      "index_digest": "sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f",
+      "libc": "musl"
     },
     "caddy": {
       "reference": "docker.io/library/caddy:2.11.9-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424",

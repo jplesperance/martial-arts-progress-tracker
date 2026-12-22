@@ -89,7 +89,7 @@ For the isolated locked phase set `R001_TEST_DISPOSABLE_STORAGE=confirmed`, `R00
 
 ## 6. User Story 3 — Fresh candidate audit and enforcement (FR-010–013, SC-004/006)
 
-Run audits **independently** in each actual supported platform/build context, retaining result and status for each. Do not use shell control operators to mask failure. The `scripts/verify_candidate.py` tooling runs locked runtime/dev, npm, and actual image/stage audits and records command outcomes, report hashes and freshness. Use fresh restricted audit and review directories external to the repository, with the candidate manifest from §1. The following commands exercise the G03 verification contract on an authorized candidate; G04/G05 require their separate actual gate runs and protected review evidence.
+Run audits **independently** in each actual supported platform/build context, retaining result and status for each. ADR-010 requires the actual Linux amd64 musl frontend builder graph and the glibc authoring/CI graph to be reconciled independently to the full frontend lock, with npm signatures checked in both contexts. Do not use shell control operators to mask failure. The `scripts/verify_candidate.py` tooling runs locked runtime/dev, npm, and actual image/stage audits and records command outcomes, report hashes and freshness. Use fresh restricted audit and review directories external to the repository, with the candidate manifest from §1. The following commands exercise the G03 verification contract on an authorized candidate; G04/G05 require their separate actual gate runs and protected review evidence.
 
 ```bash
 uv run --no-sync python -m scripts.verify_candidate audit --candidate "$R001_CANDIDATE_DIR/candidate.json" --audit-dir "$R001_AUDIT_DIR" --gate G03

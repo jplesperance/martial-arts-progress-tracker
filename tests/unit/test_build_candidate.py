@@ -109,6 +109,8 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
             Path(args[args.index("--metadata-file") + 1]).write_text("{}")
         if args[:2] == ["docker", "run"]:
             assert "--network" in args and "none" in args and "--read-only" in args
+            if builder.NODE_LIBC_PROBE in args:
+                return "musl"
             return (
                 '{"dependencies":{"example":{"version":"1"}}}'
                 if "npm" in args
@@ -125,6 +127,7 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
     evidence.mkdir(mode=0o700)
     result = builder.build(root, evidence)
     assert result["revision"] == revision
+    assert result["frontend_libc"] == "musl"
     assert set(result["stages"]) == {"frontend-build", "python-build", "runtime"}
     assert set(result["base_images"]) == {"python", "node", "uv", "caddy"}
     assert {"app.tar", "proxy.tar", "runtime-requirements.txt"} <= result["reports"].keys()
@@ -147,3 +150,41 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
     assert set(second["stage_tags"].values()) == second_tags
     assert second["revision"] == result["revision"]
     assert second["inputs"] == result["inputs"]
+
+
+def test_locked_frontend_graph_selects_native_libc_variant() -> None:
+    from scripts.build_candidate import check_npm_lock
+
+    lock = {
+        "packages": {
+            "": {},
+            "node_modules/common": {"version": "1"},
+            "node_modules/native-gnu": {
+                "version": "2",
+                "optional": True,
+                "os": ["linux"],
+                "cpu": ["x64"],
+                "libc": ["glibc"],
+            },
+            "node_modules/native-musl": {
+                "version": "2",
+                "optional": True,
+                "os": ["linux"],
+                "cpu": ["x64"],
+                "libc": ["musl"],
+            },
+        }
+    }
+    glibc = {"dependencies": {"common": {"version": "1"}, "native-gnu": {"version": "2"}}}
+    musl = {"dependencies": {"common": {"version": "1"}, "native-musl": {"version": "2"}}}
+    check_npm_lock(lock, glibc, libc="glibc")
+    check_npm_lock(lock, musl, libc="musl")
+    with pytest.raises(BuildError):
+        check_npm_lock(lock, glibc, libc="musl")
+    with pytest.raises(BuildError):
+        check_npm_lock(lock, musl, libc="glibc")
+    with pytest.raises(BuildError):
+        check_npm_lock(lock, musl, libc="unknown")
+    both = {"dependencies": {**glibc["dependencies"], **musl["dependencies"]}}
+    with pytest.raises(BuildError):
+        check_npm_lock(lock, both, libc="musl")

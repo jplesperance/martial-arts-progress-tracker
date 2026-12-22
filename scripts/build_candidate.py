@@ -19,6 +19,12 @@ class BuildError(RuntimeError):
     """Candidate input or artifact identity could not be established."""
 
 
+NODE_LIBC_PROBE = (
+    "process.platform === 'linux' && process.arch === 'x64' ? "
+    "(process.report.getReport().header.glibcVersionRuntime ? 'glibc' : 'musl') : 'unsupported'"
+)
+
+
 def run(args: list[str], root: Path) -> str:
     try:
         return subprocess.run(  # noqa: S603 - fixed command templates and validated candidate inputs
@@ -138,25 +144,22 @@ def npm_tree(report: dict[str, Any]) -> set[tuple[str, str]]:
     return found
 
 
-def check_npm_lock(lock: dict[str, Any], installed: dict[str, Any]) -> None:
-    required = set()
-    allowed = set()
+def check_npm_lock(lock: dict[str, Any], installed: dict[str, Any], *, libc: str = "glibc") -> None:
+    if libc not in {"glibc", "musl"}:
+        raise BuildError("unsupported frontend libc")
+    expected = set()
     for path, package in lock["packages"].items():
         if not path:
             continue
         identity = (path.rsplit("node_modules/", 1)[-1], package["version"])
-        allowed.add(identity)
-        platforms = package.get("os", ["linux"])
-        processors = package.get("cpu", ["x64"])
-        # The approved target is Linux amd64 using glibc. Unsupported optional packages
-        # are still retained in the full lock and reviewed during advisory checks.
         supported = (
-            "linux" in platforms and "x64" in processors and "musl" not in package.get("libc", [])
+            "linux" in package.get("os", ["linux"])
+            and "x64" in package.get("cpu", ["x64"])
+            and libc in package.get("libc", [libc])
         )
         if not package.get("optional") or supported:
-            required.add(identity)
-    actual = npm_tree(installed)
-    if not required <= actual or not actual <= allowed:
+            expected.add(identity)
+    if npm_tree(installed) != expected:
         raise BuildError("frontend installed graph differs from locked target")
 
 
@@ -247,6 +250,26 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         report = evidence / f"{target}-packages.json"
         write_report(report, json.loads(output))
         reports[report.name] = digest_file(report)
+    frontend_libc = run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--entrypoint",
+            "node",
+            stage_ids["frontend-build"],
+            "-p",
+            NODE_LIBC_PROBE,
+        ],
+        root,
+    )
+    if frontend_libc != manifest["images"]["node"]["libc"]:
+        raise BuildError("frontend image libc differs from pinned platform")
     output = run(
         [
             "docker",
@@ -293,6 +316,7 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
     check_npm_lock(
         json.loads((root / "frontend/package-lock.json").read_text()),
         json.loads(report.read_text()),
+        libc=frontend_libc,
     )
     for key, identifier in {"app": stage_ids["runtime"], "proxy": base_ids["caddy"]}.items():
         archive = evidence / f"{key}.tar"
@@ -308,6 +332,7 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
     return {
         "revision": revision,
         "platform": "linux/amd64",
+        "frontend_libc": frontend_libc,
         "inputs": inputs,
         "locks": {key: inputs[key] for key in ("uv.lock", "frontend/package-lock.json")},
         "base_images": base_ids,

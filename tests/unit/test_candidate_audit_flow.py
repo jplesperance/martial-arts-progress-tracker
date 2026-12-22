@@ -20,11 +20,29 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
             {
                 "bootstrap": {"uv": {"version": "fixture"}, "node": {"npm": "fixture"}},
                 "tools": {"trivy": {"version": "fixture"}},
+                "images": {"node": {"libc": "musl"}},
             }
         )
     )
     (root / "frontend/package-lock.json").write_text(
-        '{"packages":{"":{},"node_modules/example":{"version":"1"}}}'
+        json.dumps(
+            {
+                "packages": {
+                    "": {},
+                    "node_modules/example": {"version": "1"},
+                    "node_modules/native-gnu": {
+                        "version": "2",
+                        "optional": True,
+                        "libc": ["glibc"],
+                    },
+                    "node_modules/native-musl": {
+                        "version": "2",
+                        "optional": True,
+                        "libc": ["musl"],
+                    },
+                }
+            }
+        )
     )
     candidate_dir = tmp_path / "candidate"
     candidate_dir.mkdir()
@@ -32,13 +50,14 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
     candidate_path.write_text("{}")
     (candidate_dir / "runtime-packages.json").write_text('{"example":"1"}')
     (candidate_dir / "frontend-packages.json").write_text(
-        '{"dependencies":{"example":{"version":"1"}}}'
+        '{"dependencies":{"example":{"version":"1"},"native-musl":{"version":"2"}}}'
     )
     images = {
         key: "sha256:" + str(i) * 64 for i, key in enumerate(("python", "node", "uv", "caddy"), 1)
     }
     data = {
         "revision": "synthetic-revision",
+        "frontend_libc": "musl",
         "base_images": images,
         "stages": {
             "runtime": "sha256:" + "5" * 64,
@@ -55,6 +74,7 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
             "npm --version": "fixture",
             "uv run --no-sync pip-audit --version": "pip-audit 2.10.1",
             "trivy --version": "Version: fixture",
+            "node -p " + verifier.NODE_LIBC_PROBE: "glibc",
         }[" ".join(args)],
     )
     monkeypatch.setattr(
@@ -75,11 +95,16 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
             path.write_text('{"dependencies":[{"name":"example","version":"1","vulns":[]}]}')
         elif scope == "npm-audit":
             path.write_text(
-                '{"metadata":{"dependencies":{"total":1},"vulnerabilities":{"total":0}},"vulnerabilities":{}}'
+                '{"metadata":{"dependencies":{"total":3},"vulnerabilities":{"total":0}},"vulnerabilities":{}}'
             )
         elif scope == "npm-inventory":
-            path.write_text('{"dependencies":{"example":{"version":"1"}}}')
-        elif scope == "npm-signatures":
+            path.write_text(
+                '{"dependencies":{"example":{"version":"1"},"native-gnu":{"version":"2"}}}'
+            )
+        elif scope in {"npm-signatures", "npm-target-signatures"}:
+            if scope == "npm-target-signatures":
+                assert args[:2] == ["docker", "run"]
+                assert data["stages"]["frontend-build"] in args
             path.write_text("verified synthetic signatures")
         elif scope == "trivy-db":
             path.write_text("downloaded")
@@ -141,6 +166,8 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
     result = index["results"]["scan-stage-runtime"]
     assert result["outcome"] == "REVIEW_REQUIRED" and result["exit_status"] == 1
     assert index["results"]["sbom-stage-runtime"]["outcome"] == "PASS"
+    assert index["results"]["npm-inventory"]["outcome"] == "PASS"
+    assert index["results"]["npm-target-signatures"]["outcome"] == "PASS"
     review_dir = tmp_path / "review"
     review_dir.mkdir(mode=0o700)
     with pytest.raises((FileNotFoundError, verifier.GateError)):
@@ -257,7 +284,11 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
     locks = {"uv.lock": "python", "frontend/package-lock.json": "npm"}
     for path, text in locks.items():
         (root / path).write_text(text)
-    inputs = {path: digest_file(root / path) for path in locks}
+    (root / "deploy").mkdir()
+    toolchain = root / "deploy/toolchain.lock.json"
+    toolchain.write_text('{"images":{"node":{"libc":"musl"}}}')
+    lock_digests = {path: digest_file(root / path) for path in locks}
+    inputs = {**lock_digests, "deploy/toolchain.lock.json": digest_file(toolchain)}
     revision = "a" * 40
     monkeypatch.setattr(verifier, "clean_source", lambda path: (revision, inputs))
     image = "sha256:" + "1" * 64
@@ -283,7 +314,8 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
         "inputs": inputs,
         "revision": revision,
         "platform": "linux/amd64",
-        "locks": inputs,
+        "frontend_libc": "musl",
+        "locks": lock_digests,
         "base_images": {name: image for name in ("python", "node", "uv", "caddy")},
         "stages": {name: image for name in ("frontend-build", "python-build", "runtime")},
         "reports": reports,
@@ -295,6 +327,7 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
     for key, value in (
         ("revision", "other"),
         ("platform", "linux/arm64"),
+        ("frontend_libc", "glibc"),
         ("locks", {}),
         ("stages", {}),
         ("base_images", {}),

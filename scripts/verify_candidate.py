@@ -14,7 +14,9 @@ from typing import Any
 from packaging.utils import canonicalize_name
 
 from scripts.build_candidate import (
+    NODE_LIBC_PROBE,
     BuildError,
+    check_npm_lock,
     clean_source,
     digest_file,
     image_id,
@@ -381,6 +383,9 @@ def candidate_identity(
         name: digest_file(root / name) for name in ("uv.lock", "frontend/package-lock.json")
     }:
         raise GateError("lock digest mismatch")
+    expected_libc = read_json(root / "deploy/toolchain.lock.json")["images"]["node"]["libc"]
+    if data.get("frontend_libc") != expected_libc:
+        raise GateError("candidate frontend libc differs from approved image")
     if set(data["stages"]) != {"frontend-build", "python-build", "runtime"} or set(
         data["base_images"]
     ) != {"python", "node", "uv", "caddy"}:
@@ -546,6 +551,39 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
         "npm-signatures.txt",
         npm,
     )
+    target_signatures = invoke(
+        "npm-target-signatures",
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--user",
+            "1000:1000",
+            "--tmpfs",
+            "/run/npm-audit-cache:rw,nosuid,nodev,noexec,size=512m,mode=0700,uid=1000,gid=1000",
+            "--env",
+            "npm_config_cache=/run/npm-audit-cache/cache",
+            "--env",
+            "TMPDIR=/run/npm-audit-cache",
+            "--env",
+            "npm_config_registry=https://registry.npmjs.org",
+            "--workdir",
+            "/build",
+            "--entrypoint",
+            "npm",
+            data["stages"]["frontend-build"],
+            "audit",
+            "signatures",
+        ],
+        "npm-target-signatures.txt",
+        npm,
+    )
+    target_signatures.update(frontend_libc=data["frontend_libc"])
     npm_report.update(
         source="https://registry.npmjs.org",
         live=npm_report["exit_status"] in (0, 1),
@@ -559,10 +597,17 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
                 len(read_json(root / "frontend/package-lock.json")["packages"]) - 1,
             ),
         )
-        if npm_tree(read_json(directory / "npm-inventory.json")) != npm_tree(
-            read_json(candidate_path.parent / "frontend-packages.json")
+        lock = read_json(root / "frontend/package-lock.json")
+        host_libc = run(["node", "-p", NODE_LIBC_PROBE], root)
+        host_packages = read_json(directory / "npm-inventory.json")
+        target_packages = read_json(candidate_path.parent / "frontend-packages.json")
+        check_npm_lock(lock, host_packages, libc=host_libc)
+        check_npm_lock(lock, target_packages, libc=data["frontend_libc"])
+        if host_libc == data["frontend_libc"] and npm_tree(host_packages) != npm_tree(
+            target_packages
         ):
             raise GateError("frontend build graph mismatch")
+        inventory.update(host_libc=host_libc, frontend_libc=data["frontend_libc"])
         check_freshness(npm_report, started, datetime.now(UTC))
     except (GateError, BuildError, OSError, ValueError, KeyError, TypeError):
         npm_report["outcome"] = "FAIL"
@@ -676,6 +721,7 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
         "npm-audit",
         "npm-inventory",
         "npm-signatures",
+        "npm-target-signatures",
         "trivy-db",
     } | {f"{kind}-{key}" for kind in ("scan", "sbom") for key in images}
     if not required <= records.keys():
@@ -717,6 +763,7 @@ def aggregate(candidate_path: Path, audit_dir: Path, review_dir: Path, gate: str
         "npm-audit",
         "npm-inventory",
         "npm-signatures",
+        "npm-target-signatures",
         "trivy-db",
     } | {f"{kind}-{key}" for kind in ("scan", "sbom") for key in image_keys}
     if not required <= results.keys():

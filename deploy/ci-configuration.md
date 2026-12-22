@@ -30,7 +30,7 @@ Use the actual repository's Actions run identified by source SHA, gate, immutabl
 run ID and attempt. The `dependency-audit` job uploads
 `r001-candidate-<source-sha>-<run-id>-<attempt>` containing `r001-build/candidate.json`,
 the stage and base image identities, unique per-build stage tags, lock and source hashes, app/proxy image
-archives, BuildKit metadata and graph inventories. It also contains
+archives, BuildKit metadata and graph inventories. ADR-010 separates the actual musl frontend builder inventory from the authoring/CI glibc inventory. Both must match their compatible entries in the same npm lock. The dependency audit independently verifies registry signatures for the actual builder image (`npm-target-signatures`) and host install (`npm-signatures`), and verifies the full locked advisory graph. It also contains
 `r001-audit/audit-index.json` and its command reports. Use the exact artifact's
 provider-issued identity, digest and recorded source SHA when referencing it in
 review, retaining the restricted evidence for the required review period. Review
