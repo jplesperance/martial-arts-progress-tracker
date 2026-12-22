@@ -29,7 +29,7 @@ and environment settings before any readiness decision.
 Use the actual repository's Actions run identified by source SHA, gate, immutable
 run ID and attempt. The `dependency-audit` job uploads
 `r001-candidate-<source-sha>-<run-id>-<attempt>` containing `r001-build/candidate.json`,
-the stage and base image identities, lock and source hashes, app/proxy image
+the stage and base image identities, unique per-build stage tags, lock and source hashes, app/proxy image
 archives, BuildKit metadata and graph inventories. It also contains
 `r001-audit/audit-index.json` and its command reports. Use the exact artifact's
 provider-issued identity, digest and recorded source SHA when referencing it in

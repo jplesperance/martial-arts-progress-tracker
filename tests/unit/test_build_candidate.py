@@ -131,3 +131,19 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
     assert len([cmd for cmd in commands if cmd[:3] == ["docker", "buildx", "build"]]) == 3
     for name, digest in result["reports"].items():
         assert digest_file(evidence / name) == digest
+
+    # Independent preparations of the same source must retain distinct stage tags.
+    first_builds = [cmd for cmd in commands if cmd[:3] == ["docker", "buildx", "build"]]
+    first_tags = {cmd[cmd.index("--tag") + 1] for cmd in first_builds}
+    commands.clear()
+    repeat = tmp_path / "repeat"
+    repeat.mkdir(mode=0o700)
+    second = builder.build(root, repeat)
+    second_builds = [cmd for cmd in commands if cmd[:3] == ["docker", "buildx", "build"]]
+    second_tags = {cmd[cmd.index("--tag") + 1] for cmd in second_builds}
+    assert len(first_tags) == len(second_tags) == 3
+    assert first_tags.isdisjoint(second_tags)
+    assert set(result["stage_tags"].values()) == first_tags
+    assert set(second["stage_tags"].values()) == second_tags
+    assert second["revision"] == result["revision"]
+    assert second["inputs"] == result["inputs"]

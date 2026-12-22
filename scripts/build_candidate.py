@@ -9,6 +9,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -193,8 +194,11 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         run(["docker", "pull", "--platform", "linux/amd64", reference], root)
         base_ids[key] = image_id(root, reference)
     stage_ids = {}
+    stage_tags = {}
+    build_id = uuid4().hex
     for target in ("frontend-build", "python-build", "runtime"):
-        tag = f"r001-candidate-{target}:{revision}"
+        tag = f"r001-candidate-{target}:{revision}-{build_id}"
+        stage_tags[target] = tag
         run(
             [
                 "docker",
@@ -309,6 +313,7 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         "base_images": base_ids,
         "image_references": references,
         "stages": stage_ids,
+        "stage_tags": stage_tags,
         "tool_versions": {
             "python": sys.version.split()[0],
             "uv": manifest["bootstrap"]["uv"]["version"],
