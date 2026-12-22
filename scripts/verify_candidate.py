@@ -14,11 +14,16 @@ from typing import Any
 from packaging.utils import canonicalize_name
 
 from scripts.build_candidate import (
+    BASE_IMAGES,
+    BUILD_STAGES,
+    LOCK_INPUTS,
     NODE_LIBC_PROBE,
     BuildError,
+    check_go_inventory,
     check_npm_lock,
     clean_source,
     digest_file,
+    go_requirements,
     image_id,
     npm_tree,
     python_inventory,
@@ -189,6 +194,35 @@ def image_findings(scan: dict[str, Any], identifier: str) -> list[dict[str, str]
             v.get("Severity", "unknown"),
         )
         for result in scan["Results"]
+        for v in (result.get("Vulnerabilities") or [])
+    ]
+
+
+def go_module_findings(scan: dict[str, Any], expected: dict[str, str]) -> list[dict[str, str]]:
+    results = scan.get("Results", [])
+    if (
+        scan.get("ArtifactType") != "filesystem"
+        or len(results) != 1
+        or results[0].get("Type") != "gomod"
+        or results[0].get("Target") != "go.mod"
+    ):
+        raise GateError("Go module scan scope unavailable")
+    result = results[0]
+    actual = {
+        package["Name"]: package["Version"]
+        for package in result["Packages"]
+        if package.get("Relationship") != "root"
+    }
+    if actual != expected:
+        raise GateError("Go scanned graph differs from lock")
+    return [
+        finding_identity(
+            v["VulnerabilityID"],
+            v["PkgName"],
+            v["InstalledVersion"],
+            "go.mod",
+            v.get("Severity", "unknown"),
+        )
         for v in (result.get("Vulnerabilities") or [])
     ]
 
@@ -379,22 +413,22 @@ def candidate_identity(
         or data["platform"] != "linux/amd64"
     ):
         raise GateError("candidate source or platform changed")
-    if data["locks"] != {
-        name: digest_file(root / name) for name in ("uv.lock", "frontend/package-lock.json")
-    }:
+    if data["locks"] != {name: digest_file(root / name) for name in LOCK_INPUTS}:
         raise GateError("lock digest mismatch")
     expected_libc = read_json(root / "deploy/toolchain.lock.json")["images"]["node"]["libc"]
     if data.get("frontend_libc") != expected_libc:
         raise GateError("candidate frontend libc differs from approved image")
-    if set(data["stages"]) != {"frontend-build", "python-build", "runtime", "proxy"} or set(
-        data["base_images"]
-    ) != {"python", "node", "uv", "caddy"}:
+    if set(data["stages"]) != set(BUILD_STAGES) or set(data["base_images"]) != BASE_IMAGES:
         raise GateError("incomplete image scope")
     required_reports = {
         "frontend-build-build.json",
         "python-build-build.json",
         "runtime-build.json",
         "proxy-build.json",
+        "proxy-build-build.json",
+        "proxy-modules.txt",
+        "proxy-binary-modules.txt",
+        "proxy-binary.sha256",
         "frontend-packages.json",
         "python-build-packages.json",
         "runtime-packages.json",
@@ -411,6 +445,9 @@ def candidate_identity(
             raise GateError("candidate image identity mismatch")
     for name, digest in data["reports"].items():
         report_path(path.parent, name, digest)
+    check_go_inventory(
+        root, path.parent, read_json(root / "deploy/toolchain.lock.json")["tools"]["go"]["version"]
+    )
     return data, digest_file(path)
 
 
@@ -642,6 +679,35 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
         database["outcome"] = "PASS"
     except (GateError, OSError, ValueError, KeyError, TypeError):
         database["outcome"] = "FAIL"
+    go_scan = directory / "go-module-scan.json"
+    record = invoke(
+        "scan-go-modules",
+        [
+            "trivy",
+            "fs",
+            "--skip-db-update",
+            "--scanners",
+            "vuln",
+            "--list-all-pkgs",
+            "--exit-code",
+            "1",
+            "--format",
+            "json",
+            "--output",
+            str(go_scan),
+            str(root / "deploy/caddy"),
+        ],
+        go_scan.name,
+        trivy,
+        output=True,
+    )
+    try:
+        classify_scan_result(
+            record,
+            go_module_findings(read_json(go_scan), go_requirements(root / "deploy/caddy/go.mod")),
+        )
+    except (GateError, BuildError, OSError, ValueError, KeyError, TypeError):
+        record["outcome"] = "FAIL"
     images = {f"base-{key}": value for key, value in data["base_images"].items()} | {
         f"stage-{key}": value for key, value in data["stages"].items()
     }
@@ -724,6 +790,7 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
         "npm-signatures",
         "npm-target-signatures",
         "trivy-db",
+        "scan-go-modules",
     } | {f"{kind}-{key}" for kind in ("scan", "sbom") for key in images}
     if not required <= records.keys():
         raise GateError("required audit scope missing")
@@ -766,6 +833,7 @@ def aggregate(candidate_path: Path, audit_dir: Path, review_dir: Path, gate: str
         "npm-signatures",
         "npm-target-signatures",
         "trivy-db",
+        "scan-go-modules",
     } | {f"{kind}-{key}" for kind in ("scan", "sbom") for key in image_keys}
     if not required <= results.keys():
         raise GateError("required audit scope missing")

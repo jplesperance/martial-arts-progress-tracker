@@ -13,7 +13,8 @@ from scripts import verify_candidate as verifier
 
 def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypatch) -> None:
     root = tmp_path / "source"
-    (root / "deploy").mkdir(parents=True)
+    (root / "deploy/caddy").mkdir(parents=True)
+    (root / "deploy/caddy/go.mod").write_text("module root\nrequire example v1.0.0\n")
     (root / "frontend").mkdir()
     (root / "deploy/toolchain.lock.json").write_text(
         json.dumps(
@@ -53,7 +54,7 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
         '{"dependencies":{"example":{"version":"1"},"native-musl":{"version":"2"}}}'
     )
     images = {
-        key: "sha256:" + str(i) * 64 for i, key in enumerate(("python", "node", "uv", "caddy"), 1)
+        key: "sha256:" + str(i) * 64 for i, key in enumerate(("python", "node", "uv", "alpine"), 1)
     }
     data = {
         "revision": "synthetic-revision",
@@ -64,6 +65,7 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
             "python-build": "sha256:" + "6" * 64,
             "frontend-build": "sha256:" + "7" * 64,
             "proxy": "sha256:" + "8" * 64,
+            "proxy-build": "sha256:" + "9" * 64,
         },
     }
     monkeypatch.setattr(verifier, "candidate_identity", lambda *a, **k: (data, "candidate"))
@@ -120,6 +122,25 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
                     }
                 )
             )
+        elif scope == "scan-go-modules":
+            path.write_text(
+                json.dumps(
+                    {
+                        "ArtifactType": "filesystem",
+                        "Results": [
+                            {
+                                "Target": "go.mod",
+                                "Type": "gomod",
+                                "Packages": [
+                                    {"Name": "root", "Relationship": "root"},
+                                    {"Name": "example", "Version": "v1.0.0"},
+                                ],
+                                "Vulnerabilities": [],
+                            }
+                        ],
+                    }
+                )
+            )
         elif scope.startswith("scan-"):
             vulnerabilities = []
             if scope == "scan-stage-runtime":
@@ -168,8 +189,10 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
     assert result["outcome"] == "REVIEW_REQUIRED" and result["exit_status"] == 1
     assert index["results"]["sbom-stage-runtime"]["outcome"] == "PASS"
     assert index["results"]["scan-stage-proxy"]["outcome"] == "PASS"
+    assert index["results"]["scan-stage-proxy-build"]["outcome"] == "PASS"
+    assert index["results"]["scan-go-modules"]["outcome"] == "PASS"
     assert index["results"]["sbom-stage-proxy"]["outcome"] == "PASS"
-    assert index["results"]["scan-base-caddy"]["outcome"] == "PASS"
+    assert index["results"]["scan-base-alpine"]["outcome"] == "PASS"
     assert index["results"]["npm-inventory"]["outcome"] == "PASS"
     assert index["results"]["npm-target-signatures"]["outcome"] == "PASS"
     review_dir = tmp_path / "review"
@@ -285,12 +308,17 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
 
     root = tmp_path / "source"
     (root / "frontend").mkdir(parents=True)
-    locks = {"uv.lock": "python", "frontend/package-lock.json": "npm"}
+    (root / "deploy/caddy").mkdir(parents=True)
+    locks = {
+        "uv.lock": "python",
+        "frontend/package-lock.json": "npm",
+        "deploy/caddy/go.mod": "module root\nrequire github.com/caddyserver/caddy/v2 v2.11.9\n",
+        "deploy/caddy/go.sum": "go-fixture",
+    }
     for path, text in locks.items():
         (root / path).write_text(text)
-    (root / "deploy").mkdir()
     toolchain = root / "deploy/toolchain.lock.json"
-    toolchain.write_text('{"images":{"node":{"libc":"musl"}}}')
+    toolchain.write_text('{"images":{"node":{"libc":"musl"}},"tools":{"go":{"version":"1.27.5"}}}')
     lock_digests = {path: digest_file(root / path) for path in locks}
     inputs = {**lock_digests, "deploy/toolchain.lock.json": digest_file(toolchain)}
     revision = "a" * 40
@@ -305,6 +333,10 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
         "python-build-build.json",
         "runtime-build.json",
         "proxy-build.json",
+        "proxy-build-build.json",
+        "proxy-modules.txt",
+        "proxy-binary-modules.txt",
+        "proxy-binary.sha256",
         "frontend-packages.json",
         "python-build-packages.json",
         "runtime-packages.json",
@@ -313,7 +345,12 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
         "proxy.tar",
     ):
         file = evidence / name
-        file.write_text("synthetic fixture")
+        file.write_text(
+            {
+                "proxy-modules.txt": "root\ngithub.com/caddyserver/caddy/v2 v2.11.9\n",
+                "proxy-binary-modules.txt": "/usr/local/bin/caddy: go1.27.5\n\tdep\tgithub.com/caddyserver/caddy/v2\tv2.11.9\th1:fixture\n",
+            }.get(name, "synthetic fixture")
+        )
         reports[name] = digest_file(file)
     data = {
         "inputs": inputs,
@@ -321,8 +358,11 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
         "platform": "linux/amd64",
         "frontend_libc": "musl",
         "locks": lock_digests,
-        "base_images": {name: image for name in ("python", "node", "uv", "caddy")},
-        "stages": {name: image for name in ("frontend-build", "python-build", "runtime", "proxy")},
+        "base_images": {name: image for name in ("python", "node", "uv", "alpine")},
+        "stages": {
+            name: image
+            for name in ("frontend-build", "python-build", "runtime", "proxy-build", "proxy")
+        },
         "reports": reports,
     }
     manifest = evidence / "candidate.json"
@@ -351,3 +391,36 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
     (evidence / "app.tar").write_text("changed")
     with pytest.raises(verifier.GateError):
         verifier.candidate_identity(root, manifest)
+
+
+def test_go_module_scan_must_match_complete_locked_graph() -> None:
+    expected = {"example": "v1.0.0"}
+    report = {
+        "ArtifactType": "filesystem",
+        "Results": [
+            {
+                "Target": "go.mod",
+                "Type": "gomod",
+                "Packages": [
+                    {"Name": "root", "Relationship": "root"},
+                    {"Name": "example", "Version": "v1.0.0"},
+                ],
+            }
+        ],
+    }
+    assert verifier.go_module_findings(report, expected) == []
+    report["Results"][0]["Vulnerabilities"] = [
+        {
+            "VulnerabilityID": "CVE-fixture",
+            "PkgName": "example",
+            "InstalledVersion": "v1.0.0",
+            "Severity": "HIGH",
+        }
+    ]
+    assert verifier.go_module_findings(report, expected)[0]["severity"] == "high"
+    with pytest.raises(verifier.GateError):
+        verifier.go_module_findings(report, {"example": "v2.0.0"})
+    with pytest.raises(verifier.GateError):
+        verifier.go_module_findings({**report, "ArtifactType": "container_image"}, expected)
+    with pytest.raises(verifier.GateError):
+        verifier.go_module_findings({**report, "Results": []}, expected)

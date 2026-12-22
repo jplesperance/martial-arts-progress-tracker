@@ -23,8 +23,8 @@ directory mode 0700, file mode 0600. Replace all illustrative values with the
 approved isolated profile. Generate a fresh canonical installation UUID.
 Set the locally installed exact app/proxy image IDs (`sha256:` plus 64 hex digits).
 Use the candidate manifest's runtime and proxy stage IDs after loading the verified
-archives. The proxy stage is derived from the pinned Caddy base with reviewed,
-signed Alpine package updates. Select distinct,
+archives. The proxy stage uses the verified Caddy v2.11.9 module build on the
+pinned, signed-package-patched Alpine base (ADR-012). Select distinct,
 non-overlapping ingress/backend subnets, trusted IPv4/IPv6 prefixes, host interface
 and approved proxy/app addresses; ensure no collisions with existing networks.
 The guard parses the profile as data, rejecting shell expansions, unknown fields

@@ -19,6 +19,15 @@ class BuildError(RuntimeError):
     """Candidate input or artifact identity could not be established."""
 
 
+BASE_IMAGES = {"python", "node", "uv", "alpine"}
+BUILD_STAGES = ("frontend-build", "python-build", "runtime", "proxy-build", "proxy")
+LOCK_INPUTS = (
+    "uv.lock",
+    "frontend/package-lock.json",
+    "deploy/caddy/go.mod",
+    "deploy/caddy/go.sum",
+)
+
 NODE_LIBC_PROBE = (
     "process.platform === 'linux' && process.arch === 'x64' ? "
     "(process.report.getReport().header.glibcVersionRuntime ? 'glibc' : 'musl') : 'unsupported'"
@@ -64,7 +73,7 @@ def verify_inputs(root: Path, inputs: dict[str, str]) -> None:
 
 def image_references(manifest: dict[str, Any], dockerfile: str) -> dict[str, str]:
     images = {key: entry["reference"] for key, entry in manifest["images"].items()}
-    if set(images) != {"python", "node", "uv", "caddy"} or any(
+    if set(images) != BASE_IMAGES or any(
         not re.fullmatch(r"[a-zA-Z0-9./:_-]+@sha256:[0-9a-f]{64}", value)
         for value in images.values()
     ):
@@ -163,6 +172,40 @@ def check_npm_lock(lock: dict[str, Any], installed: dict[str, Any], *, libc: str
         raise BuildError("frontend installed graph differs from locked target")
 
 
+def go_requirements(path: Path) -> dict[str, str]:
+    text = path.read_text()
+    if re.search(r"^\s*(replace|exclude)\s", text, re.M):
+        raise BuildError("unreviewed Go module replacement or exclusion")
+    requirements = re.findall(
+        r"^\s*(?:require\s+)?(\S+)\s+(v[^\s]+)(?:\s+// indirect)?$", text, re.M
+    )
+    result = dict(requirements)
+    if not result or len(result) != len(requirements):
+        raise BuildError("invalid Go module lock")
+    return result
+
+
+def check_go_inventory(root: Path, evidence: Path, go_version: str) -> None:
+    expected = go_requirements(root / "deploy/caddy/go.mod")
+    modules = (evidence / "proxy-modules.txt").read_text().splitlines()
+    resolved = dict(line.split() for line in modules[1:])
+    if any(resolved.get(name) != version for name, version in expected.items()):
+        raise BuildError("resolved Go modules differ from lock")
+    binary = (evidence / "proxy-binary-modules.txt").read_text().splitlines()
+    if not binary or not binary[0].endswith(f": go{go_version}"):
+        raise BuildError("unexpected proxy Go toolchain")
+    linked = dict(
+        (parts[1], parts[2]) for line in binary[1:] if (parts := line.split()) and parts[0] == "dep"
+    )
+    if (
+        not linked
+        or linked.get("github.com/caddyserver/caddy/v2")
+        != expected.get("github.com/caddyserver/caddy/v2")
+        or any(expected.get(name) != version for name, version in linked.items())
+    ):
+        raise BuildError("linked proxy modules differ from lock")
+
+
 def write_report(path: Path, data: Any) -> None:
     with path.open("x", encoding="utf-8") as handle:
         json.dump(data, handle, indent=2, sort_keys=True)
@@ -172,8 +215,9 @@ def write_report(path: Path, data: Any) -> None:
 def build(root: Path, evidence: Path) -> dict[str, Any]:
     revision, inputs = clean_source(root)
     required = {
-        "uv.lock",
-        "frontend/package-lock.json",
+        *LOCK_INPUTS,
+        "deploy/caddy/go-toolchain.sha256",
+        "deploy/caddy/main.go",
         "Dockerfile",
         "deploy/toolchain.lock.json",
         "compose.yaml",
@@ -199,7 +243,7 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
     stage_ids = {}
     stage_tags = {}
     build_id = uuid4().hex
-    for target in ("frontend-build", "python-build", "runtime", "proxy"):
+    for target in BUILD_STAGES:
         tag = f"r001-candidate-{target}:{revision}-{build_id}"
         stage_tags[target] = tag
         run(
@@ -250,6 +294,58 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         report = evidence / f"{target}-packages.json"
         write_report(report, json.loads(output))
         reports[report.name] = digest_file(report)
+    for name in ("modules.txt", "binary-modules.txt"):
+        output = run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--read-only",
+                "--cap-drop",
+                "ALL",
+                "--entrypoint",
+                "cat",
+                stage_ids["proxy-build"],
+                f"/build/{name}",
+            ],
+            root,
+        )
+        report = evidence / f"proxy-{name}"
+        report.write_text(output + "\n")
+        reports[report.name] = digest_file(report)
+    check_go_inventory(root, evidence, manifest["tools"]["go"]["version"])
+    proxy_hashes = []
+    for target, executable in (
+        ("proxy-build", "/usr/local/bin/caddy"),
+        ("proxy", "/usr/bin/caddy"),
+    ):
+        hash_parts = run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--read-only",
+                "--cap-drop",
+                "ALL",
+                "--entrypoint",
+                "sha256sum",
+                stage_ids[target],
+                executable,
+            ],
+            root,
+        ).split()
+        if len(hash_parts) != 2 or not re.fullmatch(r"[a-f0-9]{64}", hash_parts[0]):
+            raise BuildError("invalid Caddy executable digest")
+        proxy_hashes.append(hash_parts[0])
+    if proxy_hashes[0] != proxy_hashes[1]:
+        raise BuildError("proxy executable differs from retained build stage")
+    report = evidence / "proxy-binary.sha256"
+    report.write_text(proxy_hashes[0] + "\n")
+    reports[report.name] = digest_file(report)
     frontend_libc = run(
         [
             "docker",
@@ -334,7 +430,7 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         "platform": "linux/amd64",
         "frontend_libc": frontend_libc,
         "inputs": inputs,
-        "locks": {key: inputs[key] for key in ("uv.lock", "frontend/package-lock.json")},
+        "locks": {key: inputs[key] for key in LOCK_INPUTS},
         "base_images": base_ids,
         "image_references": references,
         "stages": stage_ids,

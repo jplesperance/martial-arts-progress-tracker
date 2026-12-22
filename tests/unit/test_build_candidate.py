@@ -64,7 +64,7 @@ def test_unpinned_dockerfile_and_missing_base_rejected() -> None:
         image_references(
             manifest, dockerfile.replace(manifest["images"]["node"]["reference"], "node:latest")
         )
-    manifest["images"].pop("caddy")
+    manifest["images"].pop("alpine")
     with pytest.raises(BuildError):
         image_references(manifest, dockerfile)
 
@@ -76,7 +76,7 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
     from scripts import build_candidate as builder
 
     root = tmp_path / "source"
-    for folder in ("frontend", "deploy"):
+    for folder in ("frontend", "deploy/caddy"):
         (root / folder).mkdir(parents=True)
     manifest = json.loads(Path("deploy/toolchain.lock.json").read_text())
     manifest["bootstrap"]["python"]["version"] = sys.version.split()[0]
@@ -87,6 +87,8 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
     (root / "frontend/package-lock.json").write_text(
         '{"packages":{"":{},"node_modules/example":{"version":"1"}}}'
     )
+    for name in ("go.mod", "go.sum", "go-toolchain.sha256", "main.go"):
+        (root / "deploy/caddy" / name).write_text(Path("deploy/caddy", name).read_text())
     inputs = {
         str(p.relative_to(root)): builder.digest_file(p) for p in root.rglob("*") if p.is_file()
     }
@@ -117,6 +119,17 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
             Path(args[args.index("--metadata-file") + 1]).write_text("{}")
         if args[:2] == ["docker", "run"]:
             assert "--network" in args and "none" in args and "--read-only" in args
+            if "cat" in args and args[-1] == "/build/modules.txt":
+                return "root\n" + "\n".join(
+                    f"{name} {version}"
+                    for name, version in builder.go_requirements(
+                        root / "deploy/caddy/go.mod"
+                    ).items()
+                )
+            if "cat" in args and args[-1] == "/build/binary-modules.txt":
+                return f"/usr/local/bin/caddy: go{manifest['tools']['go']['version']}\n\tdep\tgithub.com/caddyserver/caddy/v2\tv2.11.9\th1:fixture"
+            if "sha256sum" in args:
+                return "a" * 64 + "  " + args[-1]
             if builder.NODE_LIBC_PROBE in args:
                 return "musl"
             return (
@@ -136,16 +149,16 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
     result = builder.build(root, evidence)
     assert result["revision"] == revision
     assert result["frontend_libc"] == "musl"
-    assert set(result["stages"]) == {"frontend-build", "python-build", "runtime", "proxy"}
-    assert set(result["base_images"]) == {"python", "node", "uv", "caddy"}
+    assert set(result["stages"]) == set(builder.BUILD_STAGES)
+    assert set(result["base_images"]) == {"python", "node", "uv", "alpine"}
     assert {"app.tar", "proxy.tar", "runtime-requirements.txt", "proxy-build.json"} <= result[
         "reports"
     ].keys()
     proxy_save = next(
         cmd for cmd in commands if cmd[:2] == ["docker", "save"] and cmd[-2].endswith("/proxy.tar")
     )
-    assert proxy_save[-1] == result["stages"]["proxy"] != result["base_images"]["caddy"]
-    assert len([cmd for cmd in commands if cmd[:3] == ["docker", "buildx", "build"]]) == 4
+    assert proxy_save[-1] == result["stages"]["proxy"] != result["base_images"]["alpine"]
+    assert len([cmd for cmd in commands if cmd[:3] == ["docker", "buildx", "build"]]) == 5
     for name, digest in result["reports"].items():
         assert digest_file(evidence / name) == digest
 
@@ -158,7 +171,7 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
     second = builder.build(root, repeat)
     second_builds = [cmd for cmd in commands if cmd[:3] == ["docker", "buildx", "build"]]
     second_tags = {cmd[cmd.index("--tag") + 1] for cmd in second_builds}
-    assert len(first_tags) == len(second_tags) == 4
+    assert len(first_tags) == len(second_tags) == 5
     assert first_tags.isdisjoint(second_tags)
     assert set(result["stage_tags"].values()) == first_tags
     assert set(second["stage_tags"].values()) == second_tags
@@ -202,3 +215,40 @@ def test_locked_frontend_graph_selects_native_libc_variant() -> None:
     both = {"dependencies": {**glibc["dependencies"], **musl["dependencies"]}}
     with pytest.raises(BuildError):
         check_npm_lock(lock, both, libc="musl")
+
+
+def test_go_proxy_inventory_requires_pinned_modules_and_toolchain(tmp_path: Path) -> None:
+    from scripts.build_candidate import check_go_inventory, go_requirements
+
+    root = tmp_path / "source"
+    lock = root / "deploy/caddy/go.mod"
+    lock.parent.mkdir(parents=True)
+    lock.write_text("module root\nrequire github.com/caddyserver/caddy/v2 v2.11.9\n")
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    modules = evidence / "proxy-modules.txt"
+    binary = evidence / "proxy-binary-modules.txt"
+    modules.write_text("root\ngithub.com/caddyserver/caddy/v2 v2.11.9\n")
+    binary.write_text(
+        "/usr/local/bin/caddy: go1.27.5\n\tdep\tgithub.com/caddyserver/caddy/v2\tv2.11.9\th1:fixture\n"
+    )
+    check_go_inventory(root, evidence, "1.27.5")
+    with pytest.raises(BuildError):
+        check_go_inventory(root, evidence, "1.27.3")
+    modules.write_text("root\ngithub.com/caddyserver/caddy/v2 v2.11.8\n")
+    with pytest.raises(BuildError):
+        check_go_inventory(root, evidence, "1.27.5")
+    modules.write_text("root\ngithub.com/caddyserver/caddy/v2 v2.11.9\n")
+    binary.write_text(
+        "/usr/local/bin/caddy: go1.27.5\n\tdep\tgithub.com/caddyserver/caddy/v2\tv2.11.8\th1:fixture\n"
+    )
+    with pytest.raises(BuildError):
+        check_go_inventory(root, evidence, "1.27.5")
+    lock.write_text(
+        "module root\nrequire github.com/caddyserver/caddy/v2 v2.11.9\nreplace github.com/caddyserver/caddy/v2 => ../local\n"
+    )
+    with pytest.raises(BuildError):
+        go_requirements(lock)
+    lock.write_text("module root\n")
+    with pytest.raises(BuildError):
+        go_requirements(lock)

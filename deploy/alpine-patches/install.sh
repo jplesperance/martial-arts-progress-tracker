@@ -18,7 +18,7 @@ sha256sum -c "$lock"
 apk verify "$@"
 apk add --no-network --no-cache "$@"
 # Verify the installed versions as well as the downloaded artifacts.
-installed=$(apk info -v)
+installed=$(apk info --no-network -v)
 for file do
     package=${file#./}
     printf '%s\n' "$installed" | grep -Fx "${package%.apk}"
