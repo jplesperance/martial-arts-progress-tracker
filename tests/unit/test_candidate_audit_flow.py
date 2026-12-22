@@ -189,6 +189,7 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
                 )
             )
         elif scope == "scan-scanner-binaries":
+            assert args[:2] == ["trivy", "rootfs"]
             path.write_text(
                 json.dumps(
                     {

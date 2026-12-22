@@ -848,7 +848,7 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
         "scan-scanner-binaries",
         [
             "trivy",
-            "fs",
+            "rootfs",
             "--skip-db-update",
             "--scanners",
             "vuln",
