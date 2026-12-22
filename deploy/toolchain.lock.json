@@ -82,10 +82,10 @@
       "executable_sha256": "a324b900973b4cc5290acd6908ee3f9cfe4de0a7277400172bc53b5480b61d35"
     },
     "firefox": {
-      "version": "162.0.1",
-      "url": "https://archive.mozilla.org/pub/firefox/releases/162.0.1/linux-x86_64/en-US/firefox-162.0.1.tar.xz",
-      "sha512": "9886154c6c3cda41814f36f32f4009447101fb8440e4ce528b142aee4f72797d958cf24025a6e13fb3c1cee2196ec2680057aeab2e2dcbc3406a7ed8336e987c",
-      "signature": "https://archive.mozilla.org/pub/firefox/releases/162.0.1/SHA512SUMS.asc"
+      "version": "162.0.2",
+      "url": "https://archive.mozilla.org/pub/firefox/releases/162.0.2/linux-x86_64/en-US/firefox-162.0.2.tar.xz",
+      "sha512": "838bb64bf6d99e525fcff914ee0cbfe3a27c2644299eb1af717a50a6653301abf3f92d65c7ec8ef74b9c54c32cb9d01bfdb7eac14c02bc56a6804c6ac79b39aa",
+      "signature": "https://archive.mozilla.org/pub/firefox/releases/162.0.2/SHA512SUMS.asc"
     },
     "geckodriver": {
       "version": "0.37.1",

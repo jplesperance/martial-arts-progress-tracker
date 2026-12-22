@@ -48,7 +48,7 @@ for tool in gitleaks trivy; do
                 -ldflags="-s -w -X=github.com/zricethezav/gitleaks/v8/version.Version=$version" -o "$work/$tool.bin" .
             test "$("$work/$tool.bin" version)" = "$version"
         else
-            GOPROXY=off go build -p=2 -mod=readonly -trimpath -buildvcs=false \
+            GOGC=50 GOPROXY=off go build -p=1 -mod=readonly -trimpath -buildvcs=false \
                 -ldflags="-s -w -extldflags -static -X github.com/aquasecurity/trivy/pkg/version/app.ver=$version" \
                 -o "$work/$tool.bin" ./cmd/trivy/
             "$work/$tool.bin" --version | grep -Fx "Version: $version"

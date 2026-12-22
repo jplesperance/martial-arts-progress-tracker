@@ -109,5 +109,6 @@ COPY src/ /app/src/
 COPY migrations/ /app/migrations/
 COPY alembic.ini /app/alembic.ini
 USER 10001:10001
+HEALTHCHECK --interval=10s --timeout=5s --retries=4 --start-period=5s CMD ["python", "-m", "martial_arts_tracker", "check"]
 ENTRYPOINT ["python", "-m", "martial_arts_tracker"]
 CMD ["serve"]
