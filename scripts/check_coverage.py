@@ -16,6 +16,7 @@ CRITICAL = {
         "migrations/versions/0001_foundation.py",
         "scripts/verify_candidate.py",
         "scripts/check_coverage.py",
+        "scripts/check_bandit.py",
         "scripts/verify_contract.py",
     )
 }

@@ -67,11 +67,36 @@ jobs:
           persist-credentials: false
       - run: deploy/ci-bootstrap.sh scanners
       - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
-      - run: uv run --no-sync bandit -r src migrations scripts
-      - run: shellcheck deploy/guarded-compose deploy/verify-firewall deploy/ci-bootstrap.sh deploy/alpine-patches/install.sh deploy/uv/install-rust.sh deploy/uv/build.sh deploy/scanners/build.sh
-      - run: gitleaks git . --redact --max-archive-depth=0
-      - run: gitleaks dir . --redact --max-archive-depth=0
-      - run: trivy config --exit-code 1 .
+      - run: shellcheck deploy/guarded-compose deploy/verify-firewall deploy/ci-bootstrap.sh deploy/alpine-patches/install.sh deploy/uv/install-rust.sh deploy/uv/build.sh deploy/scanners/build.sh deploy/evidence/transport.sh deploy/ci-docker.sh
+      - name: Scan the exact clean tracked candidate source
+        run: |
+          install -d -m 700 "$RUNNER_TEMP/r001-static-source" "$RUNNER_TEMP/r001-static"
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/r001-static-source"
+      - name: Record and verify complete static findings
+        id: static-scans
+        run: |
+          history=0 tree=0 config=0 bandit=0 review=0
+          gitleaks git . --redact --max-archive-depth=0 --report-format json --report-path "$RUNNER_TEMP/r001-static/gitleaks-history.json" || history=$?
+          gitleaks dir "$RUNNER_TEMP/r001-static-source" --redact --max-archive-depth=0 --report-format json --report-path "$RUNNER_TEMP/r001-static/gitleaks-tree.json" || tree=$?
+          trivy config --exit-code 1 --format json --output "$RUNNER_TEMP/r001-static/trivy-config.json" "$RUNNER_TEMP/r001-static-source" || config=$?
+          uv run --no-sync bandit -r src migrations scripts -f json -o "$RUNNER_TEMP/r001-static/bandit.json" || bandit=$?
+          uv run --no-sync python -m scripts.check_bandit --report "$RUNNER_TEMP/r001-static/bandit.json" --exit-status "$bandit" || review=$?
+          printf 'gitleaks-history=%s\ngitleaks-tree=%s\ntrivy-config=%s\nbandit=%s\nbandit-review=%s\n' "$history" "$tree" "$config" "$bandit" "$review" > "$RUNNER_TEMP/r001-static/static-scan-status.txt"
+          [[ "$history" = 0 && "$tree" = 0 && "$config" = 0 && "$review" = 0 ]]
+          [[ -s "$RUNNER_TEMP/r001-static/gitleaks-history.json" && -s "$RUNNER_TEMP/r001-static/gitleaks-tree.json" && -s "$RUNNER_TEMP/r001-static/trivy-config.json" ]]
+      - name: Encrypt raw static evidence before upload
+        id: seal-static
+        if: always() && (steps.static-scans.outcome == 'success' || steps.static-scans.outcome == 'failure')
+        run: |
+          test -s "$RUNNER_TEMP/r001-static/static-scan-status.txt"
+          deploy/evidence/transport.sh seal "$RUNNER_TEMP/r001-static" "$RUNNER_TEMP/r001-static.tar.gpg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.seal-static.outcome == 'success'
+        with:
+          name: r001-static-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/r001-static.tar.gpg
+          compression-level: 0
+          if-no-files-found: error
   dependency-audit:
     runs-on: ubuntu-24.04
     steps:
@@ -86,20 +111,21 @@ jobs:
       - run: install -d -m 700 "$RUNNER_TEMP/r001-build" "$RUNNER_TEMP/r001-audit"
       - run: uv run --no-sync python -m scripts.build_candidate --evidence-dir "$RUNNER_TEMP/r001-build"
       - run: uv run --no-sync python -m scripts.verify_candidate audit --candidate "$RUNNER_TEMP/r001-build/candidate.json" --audit-dir "$RUNNER_TEMP/r001-audit" --gate "$R001_GATE"
+      - name: Encrypt successful candidate and audit evidence
+        run: |
+          install -d -m 700 "$RUNNER_TEMP/r001-artifact/r001-build" "$RUNNER_TEMP/r001-artifact/r001-audit"
+          cp "$RUNNER_TEMP"/r001-build/*.{json,txt,sha256,tar} "$RUNNER_TEMP/r001-artifact/r001-build/"
+          cp "$RUNNER_TEMP"/r001-audit/*.{json,txt} "$RUNNER_TEMP/r001-artifact/r001-audit/"
+          deploy/evidence/transport.sh seal "$RUNNER_TEMP/r001-artifact" "$RUNNER_TEMP/r001-candidate.tar.gpg"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
         with:
           name: r001-candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/r001-build/*.json
-            ${{ runner.temp }}/r001-build/*.txt
-            ${{ runner.temp }}/r001-build/*.sha256
-            ${{ runner.temp }}/r001-build/*.tar
-            ${{ runner.temp }}/r001-audit/*.json
-            ${{ runner.temp }}/r001-audit/*.txt
+          path: ${{ runner.temp }}/r001-candidate.tar.gpg
+          compression-level: 0
           if-no-files-found: error
   feature-verification:
     needs: dependency-audit
+    if: github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     environment: ${{ inputs.gate == 'G05' && 'r001-release-review' || 'r001-isolated-review' }}
     permissions:
@@ -112,22 +138,23 @@ jobs:
           persist-credentials: false
       - run: deploy/ci-bootstrap.sh
       - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
-      - run: install -d -m 700 "$RUNNER_TEMP/r001-candidate" "$RUNNER_TEMP/r001-review"
+      - run: install -d -m 700 "$RUNNER_TEMP/r001-encrypted"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: r001-candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/r001-candidate
-      - name: Require authorized candidate-specific review run
+          path: ${{ runner.temp }}/r001-encrypted
+      - name: Decode the reviewed exact candidate and evidence
         env:
-          R001_REVIEW_RUN: ${{ vars.R001_REVIEW_RUN_ID }}
-        run: test -n "$R001_REVIEW_RUN"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ vars.R001_REVIEW_RUN_ID }}
-          repository: ${{ github.repository }}
-          name: r001-review-${{ github.sha }}-${{ env.R001_GATE }}
-          path: ${{ runner.temp }}/r001-review
+          R001_REVIEW_COMMIT: ${{ vars.R001_REVIEW_COMMIT }}
+          R001_REVIEW_SHA256: ${{ vars.R001_REVIEW_SHA256 }}
+          R001_EVIDENCE_PRIVATE_KEY: ${{ secrets.R001_EVIDENCE_PRIVATE_KEY }}
+        run: |
+          [[ "$R001_REVIEW_COMMIT" =~ ^[a-f0-9]{40}$ && "$R001_REVIEW_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          git fetch --no-tags --no-write-fetch-head origin "$R001_REVIEW_COMMIT"
+          git show "$R001_REVIEW_COMMIT:review.tar.gpg" > "$RUNNER_TEMP/r001-encrypted/review.tar.gpg"
+          printf '%s  %s\n' "$R001_REVIEW_SHA256" "$RUNNER_TEMP/r001-encrypted/review.tar.gpg" | sha256sum --check --status
+          deploy/evidence/transport.sh unseal "$RUNNER_TEMP/r001-encrypted/r001-candidate.tar.gpg" "$RUNNER_TEMP/r001-candidate"
+          deploy/evidence/transport.sh unseal "$RUNNER_TEMP/r001-encrypted/review.tar.gpg" "$RUNNER_TEMP/r001-review"
       - run: chmod 700 "$RUNNER_TEMP/r001-candidate/r001-audit" "$RUNNER_TEMP/r001-review"
       - run: uv run --no-sync python -m scripts.verify_candidate aggregate --gate "$R001_GATE" --candidate "$RUNNER_TEMP/r001-candidate/r001-build/candidate.json" --audit-dir "$RUNNER_TEMP/r001-candidate/r001-audit" --review-dir "$RUNNER_TEMP/r001-review"
       - run: PYTHONPATH=src uv run --no-sync python scripts/export_openapi.py --output "$RUNNER_TEMP/generated-openapi.json"
