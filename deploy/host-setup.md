@@ -37,7 +37,7 @@ approved LAN addresses. Caddy uses its own protected local browser CA in the
 proxy-only volume, offline. Verify its root fingerprint out of band and install
 only the public root in an approved Firefox test profile. Caddy's automatic
 trust-store installation is disabled. Never bypass trust
-warnings. The approved R001 parser behavior in ADR-008 and ADR-009 permit security/cache header omission only on the enumerated Caddy parser-generated HTTP 400, 431 and 501 before routing. Verify bounded generic plaintext, connection closure and healthy subsequent requests. Routed failures retain their required headers.
+warnings. The approved R001 parser behavior in ADR-008/009/015 permits security/cache header omission only for the enumerated pre-routing 400, 417, 431, 501, 505 and fixed plaintext HTTPS-port diagnostic. HTTPS ingress supports HTTP/1.1. Verify the exact fixed bounded plaintext or empty 417, closure, no upstream forwarding or state change, ALPN and healthy subsequent requests. Routed failures retain their required headers.
 
 For internal service mTLS, provision separate dedicated internal server and
 client issuers offline, retaining both issuer keys in operator-controlled protected
@@ -156,8 +156,6 @@ Recheck the stored installation identity and synthetic marker in the isolated
 acceptance environment before recording replacement success.
 
 Do not run bare Compose start or bypass the guard. After reboot the operator
-must locally unlock and mount the expected volume before guarded start. Local
-maintenance and replacement behavior have synthetic verification, with actual
-packaged acceptance still pending.
+must locally unlock and mount the expected volume before guarded start. Local maintenance and replacement behavior have passed prior isolated packaged checks. Rerun required acceptance against each affected candidate.
 All actual packaged ingress, mTLS, protected storage, reboot and Firefox tests
 remain required by the [validation guide](../specs/001-secure-application-foundation/quickstart.md).

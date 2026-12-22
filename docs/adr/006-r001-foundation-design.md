@@ -66,3 +66,5 @@ Refines [ADR-001](001-application-topology.md), [ADR-002](002-identity-and-acces
 ## Validation and remaining work
 
 Research and requirements-quality review completed. Maintainer approved the R001 design/profile and IMPLEMENT preflight on 2026-12-18. Exact bootstrap version/artifact provenance verification is required in T002/T003 before use; T004 records pinned toolchain. Isolated storage/network/TLS/host journald verification is required in the affected implementation tasks, and CI configuration and branch protection before G04. The two R001-only ASVS target gap approvals and R002 reassessment remain recorded in the [security matrix](../../specs/001-secure-application-foundation/security-verification.md). No implementation, tests, scans, production changes, dependency lock generation or deployment performed. See [validation index](../../specs/001-secure-application-foundation/validation.md).
+
+Subsequent maintainer-approved amendments are recorded in ADR-008 through ADR-016. Current implementation and candidate-specific verification are tracked in the R001 validation record.

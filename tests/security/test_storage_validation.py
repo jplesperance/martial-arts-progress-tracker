@@ -67,3 +67,22 @@ def test_locked_store_fails_without_replacement(tmp_path: Path) -> None:
             validate_store(cfg)
         conn.rollback()
     validate_store(cfg)
+
+
+def test_normal_validation_opens_database_read_only(tmp_path: Path, monkeypatch) -> None:
+    from martial_arts_tracker import db
+
+    cfg = config_for(tmp_path)
+    initialize(cfg)
+    original = db.open_existing
+    observed = []
+
+    def observe(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
+        observed.append(read_only)
+        return original(path, read_only=read_only)
+
+    monkeypatch.setattr(db, "open_existing", observe)
+    before = cfg.database.read_bytes()
+    validate_store(cfg)
+    assert observed == [True]
+    assert cfg.database.read_bytes() == before

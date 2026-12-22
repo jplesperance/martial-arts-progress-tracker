@@ -50,12 +50,13 @@ def test_missing_shell_and_symlinked_manifest_asset_are_safe_failures(
 ) -> None:
     shell = static_assets / "index.html"
     shell.unlink()
-    for method in ("GET", "HEAD"):
-        result = client.request(method, "/")
-        assert result.status_code == 503
-        assert result.headers["cache-control"] == "no-store"
-        if method == "HEAD":
-            assert result.content == b""
+    get = client.get("/")
+    head = client.head("/")
+    assert get.status_code == head.status_code == 503
+    assert get.headers["cache-control"] == head.headers["cache-control"] == "no-store"
+    assert head.headers["content-length"] == get.headers["content-length"]
+    assert head.headers["content-type"] == get.headers["content-type"]
+    assert head.content == b""
     asset = static_assets / "assets/index-12345678.js"
     asset.unlink()
     secret = static_assets.parent / "synthetic-private.txt"

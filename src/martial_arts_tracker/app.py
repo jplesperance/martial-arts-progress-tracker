@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
@@ -78,10 +78,13 @@ def _read_asset(path: Path, directory: Path) -> bytes:
     return path.read_bytes()
 
 
-def _content_response(request: Request, data: bytes, mime: str, cache: str) -> Response:
+def _content_response(
+    request: Request, data: bytes, mime: str, cache: str, *, status_code: int = 200
+) -> Response:
     return Response(
         b"" if request.method == "HEAD" else data,
         media_type=mime,
+        status_code=status_code,
         headers={"Cache-Control": cache, "Content-Length": str(len(data))},
     )
 
@@ -117,8 +120,10 @@ def create_app(config: Config, assets: Path) -> FastAPI:
             400: {**_error_spec("Invalid request", plain=True), "model": Error},
             405: _error_spec("Unsupported method", allow=True),
             413: {**_error_spec("Request too large", plain=True), "model": Error},
+            417: {"description": "Unsupported expectation (ingress parser only)"},
             431: _error_spec("Headers too large", plain=True),
             501: _error_spec("Unsupported transfer encoding (ingress parser only)", plain=True),
+            505: _error_spec("Unsupported HTTP version (ingress parser only)", plain=True),
             503: _error_spec("Unavailable"),
             500: _error_spec("Unexpected error"),
         },
@@ -138,12 +143,12 @@ def create_app(config: Config, assets: Path) -> FastAPI:
             data = _read_asset(assets / "index.html", assets)
         except (StorageError, OSError):
             emit(Event.STORAGE_UNAVAILABLE)
-            return HTMLResponse(
-                ""
-                if request.method == "HEAD"
-                else "<!doctype html><title>Unavailable</title><h1>Service unavailable</h1>",
+            return _content_response(
+                request,
+                b"<!doctype html><title>Unavailable</title><h1>Service unavailable</h1>",
+                "text/html",
+                "no-store",
                 status_code=503,
-                headers={"Cache-Control": "no-store"},
             )
         return _content_response(request, data, "text/html", "no-store")
 

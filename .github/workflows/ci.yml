@@ -11,6 +11,8 @@ name: R001 candidate verification
 permissions:
   contents: read
 env:
+  TRIVY_DISABLE_TELEMETRY: "true"
+  TRIVY_SKIP_VERSION_CHECK: "true"
   R001_GATE: ${{ inputs.gate || 'G04' }}
 jobs:
   python-quality:
@@ -37,8 +39,8 @@ jobs:
       - run: deploy/ci-bootstrap.sh
       - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
       - run: uv run --no-sync pytest -m 'not e2e' --junitxml="$RUNNER_TEMP/python-tests.xml" --cov=src/martial_arts_tracker --cov=migrations --cov=scripts --cov-branch --cov-report=json --cov-fail-under=80
-      - run: npm --prefix frontend ci --include=dev --include=optional --include=peer --audit=false --ignore-scripts
-      - run: npm --prefix frontend run test:coverage -- --reporter=json --outputFile "$RUNNER_TEMP/frontend-tests.json"
+      - run: pnpm --dir frontend install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir frontend run test:coverage --reporter=json --outputFile "$RUNNER_TEMP/frontend-tests.json"
       - run: uv run --no-sync python scripts/check_coverage.py --pytest-report "$RUNNER_TEMP/python-tests.xml" --frontend-test-report "$RUNNER_TEMP/frontend-tests.json" --report coverage.json --source src/martial_arts_tracker --source migrations --source scripts --overall 80 --critical 90
   frontend-quality:
     runs-on: ubuntu-24.04
@@ -50,11 +52,11 @@ jobs:
           persist-credentials: false
       - run: deploy/ci-bootstrap.sh
       - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
-      - run: npm --prefix frontend ci --include=dev --include=optional --include=peer --audit=false --ignore-scripts
-      - run: npm --prefix frontend run lint
-      - run: npm --prefix frontend run typecheck
-      - run: npm --prefix frontend run test:coverage
-      - run: npm --prefix frontend run build
+      - run: pnpm --dir frontend install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir frontend run lint
+      - run: pnpm --dir frontend run typecheck
+      - run: pnpm --dir frontend run test:coverage
+      - run: pnpm --dir frontend run build
   security-static:
     runs-on: ubuntu-24.04
     steps:
@@ -66,9 +68,9 @@ jobs:
       - run: deploy/ci-bootstrap.sh scanners
       - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
       - run: uv run --no-sync bandit -r src migrations scripts
-      - run: shellcheck deploy/guarded-compose deploy/verify-firewall deploy/ci-bootstrap.sh deploy/alpine-patches/install.sh
-      - run: gitleaks git . --redact
-      - run: gitleaks dir . --redact
+      - run: shellcheck deploy/guarded-compose deploy/verify-firewall deploy/ci-bootstrap.sh deploy/alpine-patches/install.sh deploy/uv/install-rust.sh deploy/uv/build.sh deploy/scanners/build.sh
+      - run: gitleaks git . --redact --max-archive-depth=0
+      - run: gitleaks dir . --redact --max-archive-depth=0
       - run: trivy config --exit-code 1 .
   dependency-audit:
     runs-on: ubuntu-24.04
@@ -80,7 +82,7 @@ jobs:
           persist-credentials: false
       - run: deploy/ci-bootstrap.sh scanners
       - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
-      - run: npm --prefix frontend ci --include=dev --include=optional --include=peer --audit=false --ignore-scripts
+      - run: pnpm --dir frontend install --frozen-lockfile --ignore-scripts
       - run: install -d -m 700 "$RUNNER_TEMP/r001-build" "$RUNNER_TEMP/r001-audit"
       - run: uv run --no-sync python -m scripts.build_candidate --evidence-dir "$RUNNER_TEMP/r001-build"
       - run: uv run --no-sync python -m scripts.verify_candidate audit --candidate "$RUNNER_TEMP/r001-build/candidate.json" --audit-dir "$RUNNER_TEMP/r001-audit" --gate "$R001_GATE"
@@ -91,6 +93,7 @@ jobs:
           path: |
             ${{ runner.temp }}/r001-build/*.json
             ${{ runner.temp }}/r001-build/*.txt
+            ${{ runner.temp }}/r001-build/*.sha256
             ${{ runner.temp }}/r001-build/*.tar
             ${{ runner.temp }}/r001-audit/*.json
             ${{ runner.temp }}/r001-audit/*.txt

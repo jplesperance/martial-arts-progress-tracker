@@ -1,21 +1,49 @@
-FROM docker.io/library/node:24.24.0-alpine3.25@sha256:315dfd2667ee8871f17e3ff68ceb3712a85c42f50356853103d1d341e7b5fb70 AS frontend-build
+FROM docker.io/library/alpine:3.25.1@sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1 AS uv-build
 RUN --mount=type=bind,source=deploy/alpine-patches,target=/patches \
-    sh /patches/install.sh /patches/node.sha256 https://cdn.alpinelinux.org/v3.25/main
+    sh /patches/install.sh /patches/node.sha256 https://cdn.alpinelinux.org/v3.25/main \
+    && sh /patches/install.sh /patches/rust-build.sha256 https://cdn.alpinelinux.org/v3.25/main
 WORKDIR /build
-COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --include=dev --include=optional --include=peer --audit=false --ignore-scripts
+COPY deploy/uv/ /build/inputs/
+RUN sh /build/inputs/install-rust.sh /build/inputs/rust-toolchain.sha256
+ENV PATH="/opt/rust/bin:$PATH" \
+    CARGO_HOME=/cargo \
+    SOURCE_DATE_EPOCH=1797545931 \
+    CARGO_PROFILE_DEV_DEBUG=0 \
+    CARGO_PROFILE_DEV_INCREMENTAL=false
+RUN --mount=type=cache,target=/cargo/registry/cache,sharing=locked \
+    --mount=type=cache,target=/cargo/registry/index,sharing=locked \
+    sh /build/inputs/build.sh && rm -rf /cargo/registry/src
+
+FROM docker.io/library/alpine:3.25.1@sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1 AS frontend-build
+RUN --mount=type=bind,source=deploy/alpine-patches,target=/patches \
+    sh /patches/install.sh /patches/node.sha256 https://cdn.alpinelinux.org/v3.25/main \
+    && sh /patches/install.sh /patches/node-runtime.sha256 https://cdn.alpinelinux.org/v3.25/main
+RUN wget -q -O /tmp/pnpm.tar.gz https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-linux-x64-musl.tar.gz \
+    && echo 'c59267a416546864ad3a7b9497c3d5b012114a7e944570524b15f71a407bd6ff  /tmp/pnpm.tar.gz' | sha256sum -c - \
+    && mkdir /opt/pnpm \
+    && tar -xzf /tmp/pnpm.tar.gz -C /opt/pnpm \
+    && rm /tmp/pnpm.tar.gz
+ENV PATH="/opt/pnpm:$PATH"
+WORKDIR /build
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN test "$(node --version)" = v26.15.1 \
+    && test "$(pnpm --version)" = 12.30.1 \
+    && ! command -v npm \
+    && pnpm install --frozen-lockfile --ignore-scripts \
+    && rm -rf /root/.cache/pnpm
 COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
 COPY frontend/src/ src/
-RUN npm run build
+COPY frontend/scripts/ scripts/
+RUN pnpm run build
 
 FROM docker.io/library/python:3.13.18-alpine3.25@sha256:8f4d8ec8d5b2dfa4e337d6d8daf296a1f71203635ba2a1986873e3f617ec8391 AS python-build
 RUN --mount=type=bind,source=deploy/alpine-patches,target=/patches \
     sh /patches/install.sh /patches/python.sha256 https://cdn.alpinelinux.org/v3.25/main
 WORKDIR /app
 # uv installs the locked graph; the system pip and its vendored modules are unnecessary.
-RUN python -m pip uninstall --yes pip \
+RUN --network=none python -m pip --disable-pip-version-check uninstall --yes pip \
     && python -c 'import importlib.util; assert importlib.util.find_spec("pip") is None'
-COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:5e83ebcb04b0fe28e3107164df56ad3aac19530f4bc9cb95a60ab5ccf82a929e /uv /bin/uv
+COPY --from=uv-build /usr/local/bin/uv /bin/uv
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --locked --no-default-groups --no-build --no-install-project --no-python-downloads
 
@@ -24,10 +52,12 @@ RUN --mount=type=bind,source=deploy/alpine-patches,target=/patches \
     sh /patches/install.sh /patches/node.sha256 https://cdn.alpinelinux.org/v3.25/main
 WORKDIR /build
 COPY deploy/caddy/ ./
+# Exclude the public Go Windows/macOS-only platform verifier test key pair.
 RUN wget -q -O go1.27.5.linux-amd64.tar.gz https://go.dev/dl/go1.27.5.linux-amd64.tar.gz \
     && sha256sum -c go-toolchain.sha256 \
     && mkdir -p /opt \
     && tar -xzf go1.27.5.linux-amd64.tar.gz -C /opt \
+    && rm /opt/go/src/crypto/x509/platform_root_key.pem /opt/go/src/crypto/x509/platform_root_cert.pem \
     && rm go1.27.5.linux-amd64.tar.gz
 ENV PATH="/opt/go/bin:$PATH" \
     GOTOOLCHAIN=local \
@@ -64,7 +94,7 @@ RUN --mount=type=bind,source=deploy/alpine-patches,target=/patches \
     sh /patches/install.sh /patches/python.sha256 https://cdn.alpinelinux.org/v3.25/main
 WORKDIR /app
 # The runtime uses only the locked virtual environment.
-RUN python -m pip uninstall --yes pip \
+RUN --network=none python -m pip --disable-pip-version-check uninstall --yes pip \
     && python -c 'import importlib.util; assert importlib.util.find_spec("pip") is None'
 ARG R001_BUILD_VERSION
 RUN python -c 'import os,re; assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,79}", os.environ.get("R001_BUILD_VERSION", ""))'

@@ -140,7 +140,7 @@ def validate_store(config: Config) -> None:
     """Validate required schema and identity without creating/replacing data."""
     try:
         config.validate_directory()
-        with closing(open_existing(config.database)) as conn:
+        with closing(open_existing(config.database, read_only=True)) as conn:
             _validate_schema(conn, config.installation_id)
     except (sqlite3.Error, ConfigError) as exc:
         raise StorageError("storage validation failed") from exc

@@ -4,13 +4,16 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import yaml
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
@@ -19,13 +22,26 @@ class BuildError(RuntimeError):
     """Candidate input or artifact identity could not be established."""
 
 
-BASE_IMAGES = {"python", "node", "uv", "alpine"}
-BUILD_STAGES = ("frontend-build", "python-build", "runtime", "proxy-build", "proxy")
+BASE_IMAGES = {"python", "alpine"}
+BUILD_STAGES = ("uv-build", "frontend-build", "python-build", "runtime", "proxy-build", "proxy")
+STAGE_DEPENDENCIES = {
+    "python-build": ("uv-build",),
+    "runtime": ("python-build", "frontend-build"),
+    "proxy": ("proxy-build",),
+}
 LOCK_INPUTS = (
     "uv.lock",
-    "frontend/package-lock.json",
+    "frontend/pnpm-lock.yaml",
+    "deploy/uv/Cargo.lock",
+    "deploy/pnpm/Cargo.lock",
     "deploy/caddy/go.mod",
     "deploy/caddy/go.sum",
+    "deploy/scanners/gitleaks/go.mod",
+    "deploy/scanners/gitleaks/go.sum",
+    "deploy/scanners/gitleaks/linked-modules.txt",
+    "deploy/scanners/trivy/go.mod",
+    "deploy/scanners/trivy/go.sum",
+    "deploy/scanners/trivy/linked-modules.txt",
 )
 
 NODE_LIBC_PROBE = (
@@ -51,6 +67,13 @@ def run(args: list[str], root: Path) -> str:
 def digest_file(path: Path) -> str:
     with path.open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def check_installed_tool(name: str, expected: str) -> Path:
+    path = shutil.which(name)
+    if not path or digest_file(Path(path)) != expected:
+        raise BuildError(f"unexpected {name} executable digest")
+    return Path(path)
 
 
 def verify_inputs(root: Path, inputs: dict[str, str]) -> None:
@@ -136,40 +159,70 @@ def python_inventory(packages: dict[str, str]) -> dict[str, str]:
     return {str(canonicalize_name(name)): version for name, version in packages.items()}
 
 
-def npm_tree(report: dict[str, Any]) -> set[tuple[str, str]]:
-    if report.get("problems"):
-        raise BuildError("npm inventory contains unresolved packages")
-    found = set()
-    for name, dependency in report.get("dependencies", {}).items():
-        version = dependency.get("version")
-        # npm represents unavailable optional peers and incompatible platform
-        # dependencies as empty objects. check_npm_lock reconciles required packages.
-        if version is None and (not dependency or dependency.get("optional")):
-            continue
-        if not version:
-            raise BuildError("npm dependency version missing")
-        found.add((name, version))
-        found.update(npm_tree(dependency))
-    return found
+def frontend_packages(report: list[dict[str, str]]) -> set[tuple[str, str]]:
+    result = {(package["name"], package["version"]) for package in report}
+    if len(result) != len(report) or not result or any(not all(item) for item in result):
+        raise BuildError("invalid installed frontend inventory")
+    return result
 
 
-def check_npm_lock(lock: dict[str, Any], installed: dict[str, Any], *, libc: str = "glibc") -> None:
+def check_pnpm_lock(
+    lock: dict[str, Any], installed: list[dict[str, str]], *, libc: str = "glibc"
+) -> None:
     if libc not in {"glibc", "musl"}:
         raise BuildError("unsupported frontend libc")
     expected = set()
-    for path, package in lock["packages"].items():
-        if not path:
-            continue
-        identity = (path.rsplit("node_modules/", 1)[-1], package["version"])
-        supported = (
+    for identity, package in lock["packages"].items():
+        name, version = identity.rsplit("@", 1)
+        if not package["resolution"].get("integrity"):
+            raise BuildError("unlocked frontend package integrity")
+        if (
             "linux" in package.get("os", ["linux"])
             and "x64" in package.get("cpu", ["x64"])
             and libc in package.get("libc", [libc])
-        )
-        if not package.get("optional") or supported:
-            expected.add(identity)
-    if npm_tree(installed) != expected:
+        ):
+            expected.add((name, version))
+    if frontend_packages(installed) != expected:
         raise BuildError("frontend installed graph differs from locked target")
+
+
+def cargo_packages(path: Path) -> set[tuple[str, str]]:
+    packages = tomllib.loads(path.read_text())["package"]
+    result = {(package["name"], package["version"]) for package in packages}
+    if len(result) != len(packages) or not result:
+        raise BuildError("invalid Cargo lock inventory")
+    return result
+
+
+def check_uv_inventory(root: Path, evidence: Path) -> None:
+    expected = cargo_packages(root / "deploy/uv/Cargo.lock")
+    modules = (evidence / "uv-modules.txt").read_text()
+    linked = set(re.findall(r"^([^\s]+) v([^\s]+)", modules, re.M))
+    if ("uv", "0.14.0") not in linked or ("rsa", "0.10.0") not in linked or not linked <= expected:
+        raise BuildError("resolved uv modules differ from approved Cargo lock")
+
+
+def container_digest(root: Path, identifier: str, executable: str) -> str:
+    parts = run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--entrypoint",
+            "sha256sum",
+            identifier,
+            executable,
+        ],
+        root,
+    ).split()
+    if len(parts) != 2 or not re.fullmatch(r"[a-f0-9]{64}", parts[0]):
+        raise BuildError("invalid container executable digest")
+    return parts[0]
 
 
 def go_requirements(path: Path) -> dict[str, str]:
@@ -218,6 +271,10 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         *LOCK_INPUTS,
         "deploy/caddy/go-toolchain.sha256",
         "deploy/caddy/main.go",
+        "deploy/uv/source.sha256",
+        "deploy/uv/rust-toolchain.sha256",
+        "deploy/uv/reqsign.patch",
+        "frontend/scripts/installed-inventory.mjs",
         "Dockerfile",
         "deploy/toolchain.lock.json",
         "compose.yaml",
@@ -229,6 +286,12 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         raise BuildError("unexpected Python bootstrap")
     if run(["uv", "--version"], root).split()[1] != manifest["bootstrap"]["uv"]["version"]:
         raise BuildError("unexpected uv bootstrap")
+    if run(["node", "--version"], root) != "v" + manifest["bootstrap"]["node"]["version"]:
+        raise BuildError("unexpected Node bootstrap")
+    if run(["pnpm", "--version"], root) != manifest["bootstrap"]["pnpm"]["version"]:
+        raise BuildError("unexpected pnpm bootstrap")
+    for tool in ("node", "pnpm"):
+        check_installed_tool(tool, manifest["bootstrap"][tool]["executable_sha256"])
     docker_version = run(["docker", "version", "--format", "{{.Server.Version}}"], root)
     docker_major = docker_version.partition(".")[0]
     if not docker_major.isdigit() or int(docker_major) < 28:
@@ -240,18 +303,26 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
     for key, reference in references.items():
         run(["docker", "pull", "--platform", "linux/amd64", reference], root)
         base_ids[key] = image_id(root, reference)
-    stage_ids = {}
-    stage_tags = {}
+    stage_ids: dict[str, str] = {}
+    stage_tags: dict[str, str] = {}
     build_id = uuid4().hex
     for target in BUILD_STAGES:
         tag = f"r001-candidate-{target}:{revision}-{build_id}"
         stage_tags[target] = tag
+        contexts = []
+        for dependency in STAGE_DEPENDENCIES.get(target, ()):
+            if image_id(root, stage_tags[dependency]) != stage_ids[dependency]:
+                raise BuildError("retained dependency stage identity changed")
+            contexts.extend(
+                ["--build-context", f"{dependency}=docker-image://{stage_tags[dependency]}"]
+            )
         run(
             [
                 "docker",
                 "buildx",
                 "build",
                 "--no-cache",
+                *contexts,
                 "--platform",
                 "linux/amd64",
                 "--target",
@@ -272,6 +343,38 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         f"{target}-build.json": digest_file(evidence / f"{target}-build.json")
         for target in stage_ids
     }
+    output = run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--entrypoint",
+            "cat",
+            stage_ids["uv-build"],
+            "/build/uv-modules.txt",
+        ],
+        root,
+    )
+    report = evidence / "uv-modules.txt"
+    report.write_text(output + "\n")
+    reports[report.name] = digest_file(report)
+    check_uv_inventory(root, evidence)
+    uv_path = shutil.which("uv")
+    uv_hash = container_digest(root, stage_ids["uv-build"], "/usr/local/bin/uv")
+    if (
+        not uv_path
+        or digest_file(Path(uv_path)) != uv_hash
+        or container_digest(root, stage_ids["python-build"], "/bin/uv") != uv_hash
+    ):
+        raise BuildError("host or Python builder uv differs from the approved source build")
+    report = evidence / "uv-binary.sha256"
+    report.write_text(uv_hash + "\n")
+    reports[report.name] = digest_file(report)
     for target in ("python-build", "runtime"):
         output = run(
             [
@@ -316,35 +419,11 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         report.write_text(output + "\n")
         reports[report.name] = digest_file(report)
     check_go_inventory(root, evidence, manifest["tools"]["go"]["version"])
-    proxy_hashes = []
-    for target, executable in (
-        ("proxy-build", "/usr/local/bin/caddy"),
-        ("proxy", "/usr/bin/caddy"),
-    ):
-        hash_parts = run(
-            [
-                "docker",
-                "run",
-                "--rm",
-                "--network",
-                "none",
-                "--read-only",
-                "--cap-drop",
-                "ALL",
-                "--entrypoint",
-                "sha256sum",
-                stage_ids[target],
-                executable,
-            ],
-            root,
-        ).split()
-        if len(hash_parts) != 2 or not re.fullmatch(r"[a-f0-9]{64}", hash_parts[0]):
-            raise BuildError("invalid Caddy executable digest")
-        proxy_hashes.append(hash_parts[0])
-    if proxy_hashes[0] != proxy_hashes[1]:
+    proxy_hash = container_digest(root, stage_ids["proxy-build"], "/usr/local/bin/caddy")
+    if proxy_hash != container_digest(root, stage_ids["proxy"], "/usr/bin/caddy"):
         raise BuildError("proxy executable differs from retained build stage")
     report = evidence / "proxy-binary.sha256"
-    report.write_text(proxy_hashes[0] + "\n")
+    report.write_text(proxy_hash + "\n")
     reports[report.name] = digest_file(report)
     frontend_libc = run(
         [
@@ -364,8 +443,14 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         ],
         root,
     )
-    if frontend_libc != manifest["images"]["node"]["libc"]:
+    if frontend_libc != manifest["images"]["alpine"]["libc"]:
         raise BuildError("frontend image libc differs from pinned platform")
+    for tool, path in (("node", "/usr/bin/node"), ("pnpm", "/opt/pnpm/pnpm")):
+        if (
+            container_digest(root, stage_ids["frontend-build"], path)
+            != manifest["bootstrap"][tool]["musl_executable_sha256"]
+        ):
+            raise BuildError(f"unexpected target {tool} executable digest")
     output = run(
         [
             "docker",
@@ -377,11 +462,9 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
             "--cap-drop",
             "ALL",
             "--entrypoint",
-            "npm",
+            "node",
             stage_ids["frontend-build"],
-            "ls",
-            "--all",
-            "--json",
+            "/build/scripts/installed-inventory.mjs",
         ],
         root,
     )
@@ -409,8 +492,8 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
     actual_python = python_inventory(json.loads((evidence / "runtime-packages.json").read_text()))
     if expected_python != actual_python:
         raise BuildError("Python runtime differs from locked graph")
-    check_npm_lock(
-        json.loads((root / "frontend/package-lock.json").read_text()),
+    check_pnpm_lock(
+        yaml.safe_load((root / "frontend/pnpm-lock.yaml").read_text()),
         json.loads(report.read_text()),
         libc=frontend_libc,
     )
@@ -438,6 +521,8 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         "tool_versions": {
             "python": sys.version.split()[0],
             "uv": manifest["bootstrap"]["uv"]["version"],
+            "node": manifest["bootstrap"]["node"]["version"],
+            "pnpm": manifest["bootstrap"]["pnpm"]["version"],
             "docker": docker_version,
             "buildx": buildx_version,
         },

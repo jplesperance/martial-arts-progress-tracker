@@ -10,7 +10,7 @@ paths:
     get:
       operationId: getFoundationStatus
       summary: Return minimal foundation identity and readiness
-      description: Available to browser clients only through the approved trusted LAN IPv4/IPv6 HTTPS ingress at tracker.home.arpa. The same operation may be called through the mutually authenticated TLS proxy-to-application connection and by the mutually authenticated local container health probe described in the operator contract. All other direct backend access is denied. No query parameters or request body are accepted. The response contains no storage identity, configuration, diagnostics or training data. After routing, all emitted errors use the documented status, bounded JSON error and no-store header. Before routing, the ingress may emit the documented bounded plaintext 400, 413, 431 or 501 response or terminate a connection when an HTTP response cannot safely be formed. A closed connection has no HTTP response or headers. The enumerated Caddy parser-generated 400, 431 and 501 responses before routing may omit security and cache headers under ADR-008 and ADR-009, must close HTTP/1.1 without forwarding, and contain fixed generic plaintext at most 120 bytes. Every routed error and other emitted response retains its applicable header requirements.
+      description: Available to browser clients only through the approved trusted LAN IPv4/IPv6 HTTPS HTTP/1.1 ingress at tracker.home.arpa. The same operation may be called through the mutually authenticated TLS proxy-to-application connection and by the mutually authenticated local container health probe described in the operator contract. All other direct backend access is denied. No query parameters or request body are accepted. The response contains no storage identity, configuration, diagnostics or training data. After routing, all emitted errors use the documented status, bounded JSON error and no-store header. Before routing, the ingress may emit the documented bounded plaintext 400, 413, 431, 501 or 505 response, or the empty 417 response or terminate a connection when an HTTP response cannot safely be formed. A closed connection has no HTTP response or headers. The enumerated Caddy parser-generated 400, 417, 431, 501 and 505 responses before routing may omit security and cache headers under ADR-008, ADR-009 and ADR-015, must close HTTP/1.1 without forwarding, and contain fixed generic plaintext at most 120 bytes or the approved empty 417. Every routed error and other emitted response retains its applicable header requirements.
       security: []
       responses:
         '200':
@@ -50,6 +50,8 @@ paths:
               schema:
                 type: string
                 maxLength: 120
+        '417':
+          description: Unsupported Expect rejected by the HTTP/1.1 parser before routing. ADR-015 permits an empty response with connection closure and no forwarding, without security/cache headers.
         '431':
           description: Headers exceed the configured limit. Emit bounded generic plaintext (at most 120 bytes), containing no reflected input, application data or executable markup, or safely close the connection before routing. Only a Caddy parser-generated pre-routing 431 may omit security and cache headers and must close its HTTP/1.1 connection without forwarding the request. All application and routed proxy 431 responses retain the required headers.
           headers:
@@ -62,6 +64,16 @@ paths:
                 maxLength: 120
         '501':
           description: Unsupported Transfer-Encoding rejected by the Caddy HTTP/1.1 parser before routing. ADR-009 permits security/cache header omission for this fixed bounded plaintext rejection with connection closure and no forwarding.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            text/plain:
+              schema:
+                type: string
+                maxLength: 120
+        '505':
+          description: Unsupported HTTP protocol version rejected before routing. ADR-015 permits security/cache header omission for the fixed bounded plaintext response with connection closure and no forwarding.
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
@@ -97,7 +109,7 @@ components:
         const: no-store
   responses:
     BadRequest:
-      description: Invalid routed request, including unexpected query or nonempty body within the size limit or invalid authority. JSON code bad_request with required headers. Only the enumerated pre-routing Caddy parser 400 cases in ADR-009 may instead return fixed generic plaintext and close the connection without the listed security/cache headers.
+      description: Invalid routed request, including unexpected query or nonempty body within the size limit or invalid authority. JSON code bad_request with required headers. Only the enumerated pre-routing Caddy parser 400 cases in ADR-009 and ADR-015 may instead return fixed generic plaintext and close the connection without the listed security/cache headers.
       headers:
         Cache-Control:
           $ref: '#/components/headers/NoStore'

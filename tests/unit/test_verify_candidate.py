@@ -172,16 +172,24 @@ def test_scanner_scope_and_report_identity_fail_closed(tmp_path) -> None:
     scan = {
         "Metadata": {"ImageID": identifier},
         "ArtifactType": "container_image",
-        "Results": [{"Target": "fixture"}],
+        "Results": [
+            {
+                "Target": "fixture",
+                "Class": "os-pkgs",
+                "Type": "alpine",
+                "Packages": [{"Name": "fixture", "Version": "1"}],
+            }
+        ],
     }
     sbom = {
         "bomFormat": "CycloneDX",
         "metadata": {"component": {"name": "fixture"}},
-        "components": [],
+        "components": [{"name": "fixture", "version": "1"}],
     }
     verifier.check_image_report(scan, sbom, identifier)
     for invalid in (
         {**scan, "Results": None},
+        {**scan, "Results": []},
         {**scan, "Results": [{"Target": "fixture", "Secrets": [{"RuleID": "synthetic"}]}]},
         {**scan, "Metadata": {"ImageID": identifier, "OS": {"EOSL": True}}},
     ):
@@ -189,6 +197,8 @@ def test_scanner_scope_and_report_identity_fail_closed(tmp_path) -> None:
             verifier.image_findings(invalid, identifier)
     with pytest.raises(GateError):
         verifier.check_sbom_report({**sbom, "components": None})
+    with pytest.raises(GateError):
+        verifier.check_sbom_report({**sbom, "components": []})
     vulnerability = {
         "VulnerabilityID": "CVE-fixture",
         "PkgName": "fixture",
@@ -202,17 +212,48 @@ def test_scanner_scope_and_report_identity_fail_closed(tmp_path) -> None:
     report = {"dependencies": [{"name": "fixture", "version": "1", "vulns": None}]}
     with pytest.raises(GateError):
         verifier.python_findings(report, {"fixture": "1"})
-    npm_report = {
-        "metadata": {"dependencies": {"total": 1}, "vulnerabilities": {"total": 1}},
-        "vulnerabilities": {"fixture": {"range": "<2", "severity": "high"}},
+    pnpm_report = {
+        "metadata": {"totalDependencies": 1, "vulnerabilities": {"high": 1}},
+        "advisories": {
+            "1": {
+                "id": 1,
+                "module_name": "fixture",
+                "vulnerable_versions": "<2",
+                "severity": "high",
+            }
+        },
     }
-    findings = verifier.npm_findings(npm_report, 1)
+    findings = verifier.pnpm_findings(pnpm_report, 1)
     assert len(findings) == 1 and findings[0]["severity"] == "high"
     with pytest.raises(GateError):
-        verifier.npm_findings(npm_report, 2)
+        verifier.pnpm_findings(pnpm_report, 2)
     with pytest.raises(GateError):
         verifier.classify_scan_result({"exit_status": 1}, findings * 2)
     with pytest.raises(GateError):
         verifier.report_path(tmp_path, "../outside.json", "0" * 64)
     with pytest.raises(GateError):
         verifier.timestamp("2026-12-21T09:00:00")
+
+
+def test_scanner_binary_inventory_requires_each_exact_graph(tmp_path) -> None:
+    from scripts import verify_candidate as verifier
+
+    results = []
+    for tool in ("gitleaks", "trivy"):
+        directory = tmp_path / "deploy/scanners" / tool
+        directory.mkdir(parents=True)
+        (directory / "linked-modules.txt").write_text("stdlib v1.27.5\n")
+        results.append(
+            {
+                "Target": tool,
+                "Type": "gobinary",
+                "Packages": [{"Name": "stdlib", "Version": "v1.27.5"}],
+            }
+        )
+    scan = {"ArtifactType": "filesystem", "Results": results}
+    assert verifier.scanner_binary_findings(scan, tmp_path) == []
+    with pytest.raises(GateError, match="binary scope unavailable"):
+        verifier.scanner_binary_findings({**scan, "Results": results[:1]}, tmp_path)
+    results[0]["Packages"][0]["Version"] = "v1.24.11"
+    with pytest.raises(GateError, match="linked module graph differs"):
+        verifier.scanner_binary_findings(scan, tmp_path)

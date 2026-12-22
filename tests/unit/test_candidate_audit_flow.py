@@ -14,33 +14,45 @@ from scripts import verify_candidate as verifier
 def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypatch) -> None:
     root = tmp_path / "source"
     (root / "deploy/caddy").mkdir(parents=True)
+    (root / "deploy/uv").mkdir(parents=True)
+    (root / "deploy/pnpm").mkdir(parents=True)
     (root / "deploy/caddy/go.mod").write_text("module root\nrequire example v1.0.0\n")
+    for scanner in ("trivy", "gitleaks"):
+        scanner_dir = root / "deploy/scanners" / scanner
+        scanner_dir.mkdir(parents=True)
+        (scanner_dir / "go.mod").write_text("module root\nrequire example v1.0.0\n")
+        (scanner_dir / "linked-modules.txt").write_text("example v1.0.0\n")
+    scanner_binary = tmp_path / "test-scanner"
+    scanner_binary.write_text("test scanner")
+    scanner_hash = verifier.digest_file(scanner_binary)
+    (root / "deploy/uv/Cargo.lock").write_text(
+        '[[package]]\nname="uv"\nversion="0.14.0"\n[[package]]\nname="rsa"\nversion="0.10.0"\n'
+    )
+    (root / "deploy/pnpm/Cargo.lock").write_text('[[package]]\nname="pnpm"\nversion="12.30.1"\n')
     (root / "frontend").mkdir()
     (root / "deploy/toolchain.lock.json").write_text(
         json.dumps(
             {
-                "bootstrap": {"uv": {"version": "fixture"}, "node": {"npm": "fixture"}},
-                "tools": {"trivy": {"version": "fixture"}},
-                "images": {"node": {"libc": "musl"}},
+                "bootstrap": {
+                    "uv": {"version": "fixture"},
+                    "node": {"version": "26.15.1", "executable_sha256": "fixture"},
+                    "pnpm": {"version": "fixture", "executable_sha256": "fixture"},
+                },
+                "tools": {
+                    "trivy": {"version": "fixture", "executable_sha256": scanner_hash},
+                    "gitleaks": {"executable_sha256": scanner_hash},
+                },
+                "images": {"alpine": {"libc": "musl"}},
             }
         )
     )
-    (root / "frontend/package-lock.json").write_text(
+    (root / "frontend/pnpm-lock.yaml").write_text(
         json.dumps(
             {
                 "packages": {
-                    "": {},
-                    "node_modules/example": {"version": "1"},
-                    "node_modules/native-gnu": {
-                        "version": "2",
-                        "optional": True,
-                        "libc": ["glibc"],
-                    },
-                    "node_modules/native-musl": {
-                        "version": "2",
-                        "optional": True,
-                        "libc": ["musl"],
-                    },
+                    "example@1": {"resolution": {"integrity": "fixture"}},
+                    "native-gnu@2": {"resolution": {"integrity": "fixture"}, "libc": ["glibc"]},
+                    "native-musl@2": {"resolution": {"integrity": "fixture"}, "libc": ["musl"]},
                 }
             }
         )
@@ -50,12 +62,12 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
     candidate_path = candidate_dir / "candidate.json"
     candidate_path.write_text("{}")
     (candidate_dir / "runtime-packages.json").write_text('{"example":"1"}')
+    (candidate_dir / "uv-binary.sha256").write_text("fixture\n")
+    monkeypatch.setattr(verifier, "check_installed_tool", lambda *a: scanner_binary)
     (candidate_dir / "frontend-packages.json").write_text(
-        '{"dependencies":{"example":{"version":"1"},"native-musl":{"version":"2"}}}'
+        '[{"name":"example","version":"1"},{"name":"native-musl","version":"2"}]'
     )
-    images = {
-        key: "sha256:" + str(i) * 64 for i, key in enumerate(("python", "node", "uv", "alpine"), 1)
-    }
+    images = {key: "sha256:" + str(i) * 64 for i, key in enumerate(("python", "alpine"), 1)}
     data = {
         "revision": "synthetic-revision",
         "frontend_libc": "musl",
@@ -66,6 +78,7 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
             "frontend-build": "sha256:" + "7" * 64,
             "proxy": "sha256:" + "8" * 64,
             "proxy-build": "sha256:" + "9" * 64,
+            "uv-build": "sha256:" + "a" * 64,
         },
     }
     monkeypatch.setattr(verifier, "candidate_identity", lambda *a, **k: (data, "candidate"))
@@ -74,7 +87,8 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
         "run",
         lambda args, root: {
             "uv --version": "uv fixture",
-            "npm --version": "fixture",
+            "pnpm --version": "fixture",
+            "node --version": "v26.15.1",
             "uv run --no-sync pip-audit --version": "pip-audit 2.10.1",
             "trivy --version": "Version: fixture",
             "node -p " + verifier.NODE_LIBC_PROBE: "glibc",
@@ -96,19 +110,19 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
             path.write_text("example==1\n")
         elif scope.startswith("python-"):
             path.write_text('{"dependencies":[{"name":"example","version":"1","vulns":[]}]}')
-        elif scope == "npm-audit":
+        elif scope == "pnpm-audit":
             path.write_text(
-                '{"metadata":{"dependencies":{"total":3},"vulnerabilities":{"total":0}},"vulnerabilities":{}}'
+                '{"metadata":{"totalDependencies":3,"vulnerabilities":{"high":0}},"advisories":{}}'
             )
-        elif scope == "npm-inventory":
+        elif scope == "pnpm-inventory":
             path.write_text(
-                '{"dependencies":{"example":{"version":"1"},"native-gnu":{"version":"2"}}}'
+                '[{"name":"example","version":"1"},{"name":"native-gnu","version":"2"}]'
             )
-        elif scope in {"npm-signatures", "npm-target-signatures"}:
-            if scope == "npm-target-signatures":
+        elif scope in {"pnpm-signatures", "pnpm-target-signatures"}:
+            if scope == "pnpm-target-signatures":
                 assert args[:2] == ["docker", "run"]
                 assert data["stages"]["frontend-build"] in args
-            path.write_text("verified synthetic signatures")
+            path.write_text("3 packages have verified registry signatures\n")
         elif scope == "trivy-db":
             path.write_text("downloaded")
             db = directory / "trivy-cache/db"
@@ -122,7 +136,7 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
                     }
                 )
             )
-        elif scope == "scan-go-modules":
+        elif scope in {"scan-go-modules", "scan-gitleaks-modules", "scan-trivy-modules"}:
             path.write_text(
                 json.dumps(
                     {
@@ -137,6 +151,55 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
                                 ],
                                 "Vulnerabilities": [],
                             }
+                        ],
+                    }
+                )
+            )
+        elif scope == "scan-uv-modules":
+            path.write_text(
+                json.dumps(
+                    {
+                        "ArtifactType": "filesystem",
+                        "Results": [
+                            {
+                                "Target": "Cargo.lock",
+                                "Type": "cargo",
+                                "Packages": [
+                                    {"Name": "uv", "Version": "0.14.0"},
+                                    {"Name": "rsa", "Version": "0.10.0"},
+                                ],
+                            }
+                        ],
+                    }
+                )
+            )
+        elif scope == "scan-pnpm-modules":
+            path.write_text(
+                json.dumps(
+                    {
+                        "ArtifactType": "filesystem",
+                        "Results": [
+                            {
+                                "Target": "Cargo.lock",
+                                "Type": "cargo",
+                                "Packages": [{"Name": "pnpm", "Version": "12.30.1"}],
+                            }
+                        ],
+                    }
+                )
+            )
+        elif scope == "scan-scanner-binaries":
+            path.write_text(
+                json.dumps(
+                    {
+                        "ArtifactType": "filesystem",
+                        "Results": [
+                            {
+                                "Target": tool,
+                                "Type": "gobinary",
+                                "Packages": [{"Name": "example", "Version": "v1.0.0"}],
+                            }
+                            for tool in ("gitleaks", "trivy")
                         ],
                     }
                 )
@@ -158,13 +221,21 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
                     {
                         "ArtifactType": "container_image",
                         "Metadata": {"ImageID": args[-1]},
-                        "Results": [{"Target": "test-image", "Vulnerabilities": vulnerabilities}],
+                        "Results": [
+                            {
+                                "Target": "test-image",
+                                "Class": "os-pkgs",
+                                "Type": "alpine",
+                                "Packages": [{"Name": "example", "Version": "1"}],
+                                "Vulnerabilities": vulnerabilities,
+                            }
+                        ],
                     }
                 )
             )
         elif scope.startswith("sbom-"):
             path.write_text(
-                '{"bomFormat":"CycloneDX","metadata":{"component":{"name":"image"}},"components":[]}'
+                '{"bomFormat":"CycloneDX","metadata":{"component":{"name":"image"}},"components":[{"name":"example","version":"1"}]}'
             )
         else:
             raise AssertionError(scope)
@@ -191,10 +262,12 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
     assert index["results"]["scan-stage-proxy"]["outcome"] == "PASS"
     assert index["results"]["scan-stage-proxy-build"]["outcome"] == "PASS"
     assert index["results"]["scan-go-modules"]["outcome"] == "PASS"
+    assert index["results"]["scan-uv-modules"]["outcome"] == "PASS"
+    assert index["results"]["scan-pnpm-modules"]["outcome"] == "PASS"
     assert index["results"]["sbom-stage-proxy"]["outcome"] == "PASS"
     assert index["results"]["scan-base-alpine"]["outcome"] == "PASS"
-    assert index["results"]["npm-inventory"]["outcome"] == "PASS"
-    assert index["results"]["npm-target-signatures"]["outcome"] == "PASS"
+    assert index["results"]["pnpm-inventory"]["outcome"] == "PASS"
+    assert index["results"]["pnpm-target-signatures"]["outcome"] == "PASS"
     review_dir = tmp_path / "review"
     review_dir.mkdir(mode=0o700)
     with pytest.raises((FileNotFoundError, verifier.GateError)):
@@ -252,6 +325,18 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
 
     original_index = deepcopy(index)
     original_review = deepcopy(review)
+    copied_audit = deepcopy(original_index)
+    copied_audit["results"]["scan-stage-proxy"] = copied_audit["results"]["scan-go-modules"]
+    (audit_dir / "audit-index.json").write_text(json.dumps(copied_audit))
+    with pytest.raises(verifier.GateError, match="audit scope identity mismatch"):
+        verifier.aggregate(candidate_path, audit_dir, review_dir, "G03")
+    (audit_dir / "audit-index.json").write_text(json.dumps(original_index))
+    copied_review = deepcopy(original_review)
+    copied_review["results"]["security-review"] = copied_review["results"]["contract-review"]
+    (review_dir / "review-index.json").write_text(json.dumps(copied_review))
+    with pytest.raises(verifier.GateError, match="review scope identity mismatch"):
+        verifier.aggregate(candidate_path, audit_dir, review_dir, "G03")
+    (review_dir / "review-index.json").write_text(json.dumps(original_review))
     for key, value in (("candidate", "other"), ("revision", "other"), ("gate", "G05")):
         (audit_dir / "audit-index.json").write_text(json.dumps({**original_index, key: value}))
         with pytest.raises(verifier.GateError):
@@ -262,7 +347,7 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
         with pytest.raises(verifier.GateError):
             verifier.aggregate(candidate_path, audit_dir, review_dir, "G03")
     missing = deepcopy(original_index)
-    del missing["results"]["npm-audit"]
+    del missing["results"]["pnpm-audit"]
     (audit_dir / "audit-index.json").write_text(json.dumps(missing))
     with pytest.raises(verifier.GateError):
         verifier.aggregate(candidate_path, audit_dir, review_dir, "G03")
@@ -309,16 +394,27 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
     root = tmp_path / "source"
     (root / "frontend").mkdir(parents=True)
     (root / "deploy/caddy").mkdir(parents=True)
+    (root / "deploy/uv").mkdir(parents=True)
+    (root / "deploy/pnpm").mkdir(parents=True)
     locks = {
         "uv.lock": "python",
-        "frontend/package-lock.json": "npm",
+        "frontend/pnpm-lock.yaml": "pnpm",
+        "deploy/pnpm/Cargo.lock": '[[package]]\nname="pnpm"\nversion="12.30.1"\n',
+        "deploy/uv/Cargo.lock": '[[package]]\nname="uv"\nversion="0.14.0"\n[[package]]\nname="rsa"\nversion="0.10.0"\n',
         "deploy/caddy/go.mod": "module root\nrequire github.com/caddyserver/caddy/v2 v2.11.9\n",
         "deploy/caddy/go.sum": "go-fixture",
     }
+    for scanner in ("trivy", "gitleaks"):
+        (root / "deploy/scanners" / scanner).mkdir(parents=True)
+        locks[f"deploy/scanners/{scanner}/go.mod"] = "module root\nrequire example v1.0.0\n"
+        locks[f"deploy/scanners/{scanner}/go.sum"] = "go-fixture"
+        locks[f"deploy/scanners/{scanner}/linked-modules.txt"] = "example v1.0.0\n"
     for path, text in locks.items():
         (root / path).write_text(text)
     toolchain = root / "deploy/toolchain.lock.json"
-    toolchain.write_text('{"images":{"node":{"libc":"musl"}},"tools":{"go":{"version":"1.27.5"}}}')
+    toolchain.write_text(
+        '{"images":{"alpine":{"libc":"musl"}},"tools":{"go":{"version":"1.27.5"}}}'
+    )
     lock_digests = {path: digest_file(root / path) for path in locks}
     inputs = {**lock_digests, "deploy/toolchain.lock.json": digest_file(toolchain)}
     revision = "a" * 40
@@ -334,6 +430,9 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
         "runtime-build.json",
         "proxy-build.json",
         "proxy-build-build.json",
+        "uv-build-build.json",
+        "uv-modules.txt",
+        "uv-binary.sha256",
         "proxy-modules.txt",
         "proxy-binary-modules.txt",
         "proxy-binary.sha256",
@@ -347,6 +446,7 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
         file = evidence / name
         file.write_text(
             {
+                "uv-modules.txt": "uv v0.14.0\nrsa v0.10.0\n",
                 "proxy-modules.txt": "root\ngithub.com/caddyserver/caddy/v2 v2.11.9\n",
                 "proxy-binary-modules.txt": "/usr/local/bin/caddy: go1.27.5\n\tdep\tgithub.com/caddyserver/caddy/v2\tv2.11.9\th1:fixture\n",
             }.get(name, "synthetic fixture")
@@ -358,10 +458,17 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
         "platform": "linux/amd64",
         "frontend_libc": "musl",
         "locks": lock_digests,
-        "base_images": {name: image for name in ("python", "node", "uv", "alpine")},
+        "base_images": {name: image for name in ("python", "alpine")},
         "stages": {
             name: image
-            for name in ("frontend-build", "python-build", "runtime", "proxy-build", "proxy")
+            for name in (
+                "uv-build",
+                "frontend-build",
+                "python-build",
+                "runtime",
+                "proxy-build",
+                "proxy",
+            )
         },
         "reports": reports,
     }
@@ -424,3 +531,36 @@ def test_go_module_scan_must_match_complete_locked_graph() -> None:
         verifier.go_module_findings({**report, "ArtifactType": "container_image"}, expected)
     with pytest.raises(verifier.GateError):
         verifier.go_module_findings({**report, "Results": []}, expected)
+
+
+def test_cargo_scan_and_pnpm_signatures_fail_closed(tmp_path) -> None:
+    expected = {("rsa", "0.10.0")}
+    report = {
+        "ArtifactType": "filesystem",
+        "Results": [
+            {
+                "Target": "Cargo.lock",
+                "Type": "cargo",
+                "Packages": [{"Name": "rsa", "Version": "0.10.0"}],
+            }
+        ],
+    }
+    assert verifier.cargo_module_findings(report, expected) == []
+    report["Results"][0]["Vulnerabilities"] = [
+        {
+            "VulnerabilityID": "CVE-fixture",
+            "PkgName": "rsa",
+            "InstalledVersion": "0.10.0",
+            "Severity": "MEDIUM",
+        }
+    ]
+    assert verifier.cargo_module_findings(report, expected)[0]["severity"] == "medium"
+    with pytest.raises(verifier.GateError):
+        verifier.cargo_module_findings(report, {("rsa", "0.9.10")})
+    with pytest.raises(verifier.GateError):
+        verifier.cargo_module_findings({**report, "Results": []}, expected)
+    proof = tmp_path / "signatures.txt"
+    proof.write_text("225 packages have verified registry signatures\n")
+    verifier.check_pnpm_signatures(proof, 225)
+    with pytest.raises(verifier.GateError):
+        verifier.check_pnpm_signatures(proof, 224)

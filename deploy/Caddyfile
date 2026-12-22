@@ -4,7 +4,7 @@
 	auto_https disable_redirects
 	skip_install_trust
 	servers {
-		protocols h1 h2
+		protocols h1
 		max_header_size 16KB
 		timeouts {
 			read_header 5s
@@ -43,6 +43,24 @@ https://tracker.home.arpa:8443 {
 		@untrusted not remote_ip {$R001_TRUSTED_IPV4} {$R001_TRUSTED_IPV6}
 		abort @untrusted
 		import security_headers
+		@invalid_authority not header_regexp Host (?i)^tracker[.]home[.]arpa(:443)?$
+		handle @invalid_authority {
+			import bad_request
+		}
+		@invalid_origin {
+			header Origin *
+			expression `{http.request.header.Origin} != 'https://tracker.home.arpa'`
+		}
+		handle @invalid_origin {
+			import bad_request
+		}
+		@invalid_connection {
+			header Connection *
+			expression `!{http.request.header.Connection}.matches('(?i)^ *(close|keep-alive) *$')`
+		}
+		handle @invalid_connection {
+			import bad_request
+		}
 		@forwarded header Forwarded *
 		handle @forwarded {
 			import bad_request
@@ -75,7 +93,7 @@ https://tracker.home.arpa:8443 {
 					respond "Service unavailable" 503
 				}
 			}
-			header_up Host tracker.home.arpa
+			header_up Host {http.request.hostport}
 			header_up -Forwarded
 			header_up -X-Forwarded-For
 			header_up -X-Forwarded-Host
@@ -90,10 +108,35 @@ https://tracker.home.arpa:8443 {
 			}
 		}
 	}
+	handle_errors 400 {
+		import security_headers
+		import bad_request
+	}
+	handle_errors 405 {
+		import security_headers
+		header Cache-Control no-store
+		@api path /api/v1/status
+		handle @api {
+			header Allow GET
+			header Content-Type application/json
+			respond "{\"code\":\"method_not_allowed\",\"message\":\"Method not allowed\"}" 405
+		}
+		handle {
+			header Allow "GET, HEAD"
+			respond "Method not allowed" 405
+		}
+	}
 	handle_errors 413 {
 		import security_headers
 		header Cache-Control no-store
-		respond "Request too large" 413
+		@api path /api/v1/status
+		handle @api {
+			header Content-Type application/json
+			respond "{\"code\":\"request_too_large\",\"message\":\"Request too large\"}" 413
+		}
+		handle {
+			respond "Request too large" 413
+		}
 	}
 	handle_errors 431 {
 		import security_headers

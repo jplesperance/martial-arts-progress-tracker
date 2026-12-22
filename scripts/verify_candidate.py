@@ -5,12 +5,14 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
 from packaging.utils import canonicalize_name
 
 from scripts.build_candidate import (
@@ -19,13 +21,16 @@ from scripts.build_candidate import (
     LOCK_INPUTS,
     NODE_LIBC_PROBE,
     BuildError,
+    cargo_packages,
     check_go_inventory,
-    check_npm_lock,
+    check_installed_tool,
+    check_pnpm_lock,
+    check_uv_inventory,
     clean_source,
     digest_file,
+    frontend_packages,
     go_requirements,
     image_id,
-    npm_tree,
     python_inventory,
     requirements_inventory,
     run,
@@ -180,6 +185,13 @@ def image_findings(scan: dict[str, Any], identifier: str) -> list[dict[str, str]
         raise GateError("image scan does not identify the exact image")
     if not isinstance(scan.get("Results"), list):
         raise GateError("image scan scope unavailable")
+    if not any(
+        result.get("Class") == "os-pkgs"
+        and result.get("Type") == "alpine"
+        and result.get("Packages")
+        for result in scan["Results"]
+    ):
+        raise GateError("Alpine package inventory unavailable")
     if any(result.get("Secrets") for result in scan["Results"]):
         raise GateError("image scan found secrets")
     os_metadata = scan["Metadata"].get("OS") or {}
@@ -227,11 +239,74 @@ def go_module_findings(scan: dict[str, Any], expected: dict[str, str]) -> list[d
     ]
 
 
+def cargo_module_findings(
+    scan: dict[str, Any], expected: set[tuple[str, str]]
+) -> list[dict[str, str]]:
+    results = scan.get("Results", [])
+    if (
+        scan.get("ArtifactType") != "filesystem"
+        or len(results) != 1
+        or results[0].get("Type") != "cargo"
+        or results[0].get("Target") != "Cargo.lock"
+    ):
+        raise GateError("Cargo scan scope unavailable")
+    result = results[0]
+    actual = {(package["Name"], package["Version"]) for package in result["Packages"]}
+    if actual != expected:
+        raise GateError("Cargo scanned graph differs from lock")
+    return [
+        finding_identity(
+            v["VulnerabilityID"],
+            v["PkgName"],
+            v["InstalledVersion"],
+            "Cargo.lock",
+            v.get("Severity", "unknown"),
+        )
+        for v in (result.get("Vulnerabilities") or [])
+    ]
+
+
+def scanner_binary_findings(scan: dict[str, Any], root: Path) -> list[dict[str, str]]:
+    results = scan.get("Results", [])
+    if (
+        scan.get("ArtifactType") != "filesystem"
+        or {r.get("Target") for r in results} != {"gitleaks", "trivy"}
+        or len(results) != 2
+    ):
+        raise GateError("standalone scanner binary scope unavailable")
+    findings: list[dict[str, str]] = []
+    for result in results:
+        tool = result["Target"]
+        expected = dict(
+            line.split()
+            for line in (root / "deploy/scanners" / tool / "linked-modules.txt")
+            .read_text()
+            .splitlines()
+        )
+        actual = {
+            p["Name"]: p["Version"] for p in result["Packages"] if p.get("Relationship") != "root"
+        }
+        if result.get("Type") != "gobinary" or actual != expected:
+            raise GateError("standalone scanner linked module graph differs from lock")
+        findings.extend(
+            finding_identity(
+                v["VulnerabilityID"],
+                v["PkgName"],
+                v["InstalledVersion"],
+                tool,
+                v.get("Severity", "unknown"),
+            )
+            for v in (result.get("Vulnerabilities") or [])
+        )
+    return findings
+
+
 def check_sbom_report(sbom: dict[str, Any]) -> None:
     if (
         sbom.get("bomFormat") != "CycloneDX"
         or not sbom.get("metadata", {}).get("component")
         or not isinstance(sbom.get("components"), list)
+        or not sbom["components"]
     ):
         raise GateError("image SBOM missing actual component metadata")
 
@@ -320,23 +395,31 @@ def python_findings(report: dict[str, Any], expected: dict[str, str]) -> list[di
     return findings
 
 
-def npm_findings(report: dict[str, Any], expected_count: int) -> list[dict[str, str]]:
+def pnpm_findings(report: dict[str, Any], expected_count: int) -> list[dict[str, str]]:
     metadata = report["metadata"]
-    vulnerabilities = report["vulnerabilities"]
-    if metadata["dependencies"]["total"] != expected_count or metadata["vulnerabilities"][
-        "total"
-    ] != len(vulnerabilities):
-        raise GateError("npm audit graph or finding count mismatch")
-    findings = []
-    for name, vulnerability in vulnerabilities.items():
-        # npm aggregates direct and transitive advisories by affected package.
-        # Bind the review to the exact report and its reported affected range.
-        findings.append(
-            finding_identity(
-                f"npm:{name}", name, vulnerability["range"], "npm-lock", vulnerability["severity"]
-            )
+    advisories = report["advisories"]
+    if metadata["totalDependencies"] != expected_count or sum(
+        metadata["vulnerabilities"].values()
+    ) != len(advisories):
+        raise GateError("pnpm audit graph or finding count mismatch")
+    return [
+        finding_identity(
+            str(advisory["id"]),
+            advisory["module_name"],
+            advisory["vulnerable_versions"],
+            "pnpm-lock",
+            advisory["severity"],
         )
-    return findings
+        for advisory in advisories.values()
+    ]
+
+
+def check_pnpm_signatures(path: Path, expected_count: int) -> None:
+    matches = re.findall(
+        r"^(\d+) packages have verified registry signatures$", path.read_text(), re.M
+    )
+    if matches != [str(expected_count)]:
+        raise GateError("pnpm registry signature scope mismatch")
 
 
 def classify_scan_result(record: dict[str, Any], findings: list[dict[str, str]]) -> None:
@@ -415,7 +498,7 @@ def candidate_identity(
         raise GateError("candidate source or platform changed")
     if data["locks"] != {name: digest_file(root / name) for name in LOCK_INPUTS}:
         raise GateError("lock digest mismatch")
-    expected_libc = read_json(root / "deploy/toolchain.lock.json")["images"]["node"]["libc"]
+    expected_libc = read_json(root / "deploy/toolchain.lock.json")["images"]["alpine"]["libc"]
     if data.get("frontend_libc") != expected_libc:
         raise GateError("candidate frontend libc differs from approved image")
     if set(data["stages"]) != set(BUILD_STAGES) or set(data["base_images"]) != BASE_IMAGES:
@@ -426,6 +509,9 @@ def candidate_identity(
         "runtime-build.json",
         "proxy-build.json",
         "proxy-build-build.json",
+        "uv-build-build.json",
+        "uv-modules.txt",
+        "uv-binary.sha256",
         "proxy-modules.txt",
         "proxy-binary-modules.txt",
         "proxy-binary.sha256",
@@ -448,6 +534,7 @@ def candidate_identity(
     check_go_inventory(
         root, path.parent, read_json(root / "deploy/toolchain.lock.json")["tools"]["go"]["version"]
     )
+    check_uv_inventory(root, path.parent)
     return data, digest_file(path)
 
 
@@ -456,14 +543,29 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
     started = datetime.now(UTC)
     env = dict(os.environ)
     env["PIP_AUDIT_CACHE_DIR"] = str(directory / "pypi-cache")
-    env["npm_config_cache"] = str(directory / "npm-cache")
+    env["XDG_CACHE_HOME"] = str(directory / "pnpm-cache")
     env["npm_config_prefer_online"] = "true"
     env["npm_config_registry"] = "https://registry.npmjs.org"
     env["TRIVY_CACHE_DIR"] = str(directory / "trivy-cache")
+    env["TRIVY_DISABLE_TELEMETRY"] = "true"
+    env["TRIVY_SKIP_VERSION_CHECK"] = "true"
     toolchain = read_json(root / "deploy/toolchain.lock.json")
+    check_installed_tool("uv", (candidate_path.parent / "uv-binary.sha256").read_text().strip())
+    for tool in ("node", "pnpm"):
+        check_installed_tool(tool, toolchain["bootstrap"][tool]["executable_sha256"])
+    scanner_dir = directory / "scanner-binaries"
+    scanner_dir.mkdir(mode=0o700)
+    for tool in ("gitleaks", "trivy"):
+        expected = toolchain["tools"][tool]["executable_sha256"]
+        scanner_path = check_installed_tool(tool, expected)
+        shutil.copyfile(scanner_path, scanner_dir / tool)
+        (scanner_dir / tool).chmod(0o700)
+        if digest_file(scanner_dir / tool) != expected:
+            raise GateError("standalone scanner executable changed")
     versions = {
         "uv": (run(["uv", "--version"], root), f"uv {toolchain['bootstrap']['uv']['version']}"),
-        "npm": (run(["npm", "--version"], root), toolchain["bootstrap"]["node"]["npm"]),
+        "pnpm": (run(["pnpm", "--version"], root), toolchain["bootstrap"]["pnpm"]["version"]),
+        "node": (run(["node", "--version"], root), "v" + toolchain["bootstrap"]["node"]["version"]),
         "pip-audit": (
             run(["uv", "run", "--no-sync", "pip-audit", "--version"], root),
             "pip-audit 2.10.1",
@@ -560,37 +662,27 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
             check_freshness(result, started, datetime.now(UTC))
         except (GateError, BuildError, OSError, ValueError, KeyError, TypeError):
             result["outcome"] = "FAIL"
-    npm = toolchain["bootstrap"]["node"]["npm"]
-    npm_report = invoke(
-        "npm-audit",
-        [
-            "npm",
-            "--prefix",
-            "frontend",
-            "audit",
-            "--include=dev",
-            "--include=optional",
-            "--include=peer",
-            "--audit-level=info",
-            "--json",
-        ],
-        "npm-audit.json",
-        npm,
+    pnpm = toolchain["bootstrap"]["pnpm"]["version"]
+    pnpm_report = invoke(
+        "pnpm-audit",
+        ["pnpm", "--dir", "frontend", "audit", "--json"],
+        "pnpm-audit.json",
+        pnpm,
     )
     inventory = invoke(
-        "npm-inventory",
-        ["npm", "--prefix", "frontend", "ls", "--all", "--json"],
-        "npm-inventory.json",
-        npm,
+        "pnpm-inventory",
+        ["node", "frontend/scripts/installed-inventory.mjs"],
+        "pnpm-inventory.json",
+        pnpm,
     )
-    invoke(
-        "npm-signatures",
-        ["npm", "--prefix", "frontend", "audit", "signatures"],
-        "npm-signatures.txt",
-        npm,
+    signatures = invoke(
+        "pnpm-signatures",
+        ["pnpm", "--dir", "frontend", "audit", "signatures"],
+        "pnpm-signatures.txt",
+        pnpm,
     )
     target_signatures = invoke(
-        "npm-target-signatures",
+        "pnpm-target-signatures",
         [
             "docker",
             "run",
@@ -603,53 +695,58 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
             "--user",
             "1000:1000",
             "--tmpfs",
-            "/run/npm-audit-cache:rw,nosuid,nodev,noexec,size=512m,mode=0700,uid=1000,gid=1000",
+            "/run/pnpm-audit-cache:rw,nosuid,nodev,noexec,size=512m,mode=0700,uid=1000,gid=1000",
             "--env",
-            "npm_config_cache=/run/npm-audit-cache/cache",
+            "HOME=/run/pnpm-audit-cache",
             "--env",
-            "TMPDIR=/run/npm-audit-cache",
+            "XDG_CACHE_HOME=/run/pnpm-audit-cache",
+            "--env",
+            "TMPDIR=/run/pnpm-audit-cache",
             "--env",
             "npm_config_registry=https://registry.npmjs.org",
             "--workdir",
             "/build",
             "--entrypoint",
-            "npm",
+            "pnpm",
             data["stages"]["frontend-build"],
             "audit",
             "signatures",
         ],
-        "npm-target-signatures.txt",
-        npm,
+        "pnpm-target-signatures.txt",
+        pnpm,
     )
     target_signatures.update(frontend_libc=data["frontend_libc"])
-    npm_report.update(
+    pnpm_report.update(
         source="https://registry.npmjs.org",
-        live=npm_report["exit_status"] in (0, 1),
-        retrieved_at=npm_report["ended_at"],
+        live=pnpm_report["exit_status"] in (0, 1),
+        retrieved_at=pnpm_report["ended_at"],
     )
+    expected_count = 0
     try:
+        lock = yaml.safe_load((root / "frontend/pnpm-lock.yaml").read_text())
+        expected_count = len(lock["packages"])
         classify_scan_result(
-            npm_report,
-            npm_findings(
-                read_json(directory / "npm-audit.json"),
-                len(read_json(root / "frontend/package-lock.json")["packages"]) - 1,
-            ),
+            pnpm_report, pnpm_findings(read_json(directory / "pnpm-audit.json"), expected_count)
         )
-        lock = read_json(root / "frontend/package-lock.json")
         host_libc = run(["node", "-p", NODE_LIBC_PROBE], root)
-        host_packages = read_json(directory / "npm-inventory.json")
+        host_packages = read_json(directory / "pnpm-inventory.json")
         target_packages = read_json(candidate_path.parent / "frontend-packages.json")
-        check_npm_lock(lock, host_packages, libc=host_libc)
-        check_npm_lock(lock, target_packages, libc=data["frontend_libc"])
-        if host_libc == data["frontend_libc"] and npm_tree(host_packages) != npm_tree(
-            target_packages
-        ):
+        check_pnpm_lock(lock, host_packages, libc=host_libc)
+        check_pnpm_lock(lock, target_packages, libc=data["frontend_libc"])
+        if host_libc == data["frontend_libc"] and frontend_packages(
+            host_packages
+        ) != frontend_packages(target_packages):
             raise GateError("frontend build graph mismatch")
         inventory.update(host_libc=host_libc, frontend_libc=data["frontend_libc"])
-        check_freshness(npm_report, started, datetime.now(UTC))
+        check_freshness(pnpm_report, started, datetime.now(UTC))
     except (GateError, BuildError, OSError, ValueError, KeyError, TypeError):
-        npm_report["outcome"] = "FAIL"
+        pnpm_report["outcome"] = "FAIL"
         inventory["outcome"] = "FAIL"
+    for signature in (signatures, target_signatures):
+        try:
+            check_pnpm_signatures(directory / signature["report"], expected_count)
+        except (GateError, OSError):
+            signature["outcome"] = "FAIL"
     trivy = toolchain["tools"]["trivy"]["version"]
     database = invoke(
         "trivy-db",
@@ -679,9 +776,76 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
         database["outcome"] = "PASS"
     except (GateError, OSError, ValueError, KeyError, TypeError):
         database["outcome"] = "FAIL"
-    go_scan = directory / "go-module-scan.json"
+    for scope, module_dir in (
+        ("go", root / "deploy/caddy"),
+        ("gitleaks", root / "deploy/scanners/gitleaks"),
+        ("trivy", root / "deploy/scanners/trivy"),
+    ):
+        go_scan = directory / f"{scope}-module-scan.json"
+        record = invoke(
+            f"scan-{scope}-modules",
+            [
+                "trivy",
+                "fs",
+                "--skip-db-update",
+                "--scanners",
+                "vuln",
+                "--list-all-pkgs",
+                "--exit-code",
+                "1",
+                "--format",
+                "json",
+                "--output",
+                str(go_scan),
+                str(module_dir),
+            ],
+            go_scan.name,
+            trivy,
+            output=True,
+        )
+        try:
+            classify_scan_result(
+                record,
+                go_module_findings(read_json(go_scan), go_requirements(module_dir / "go.mod")),
+            )
+        except (GateError, BuildError, OSError, ValueError, KeyError, TypeError):
+            record["outcome"] = "FAIL"
+    for tool in ("uv", "pnpm"):
+        cargo_scan = directory / f"{tool}-cargo-module-scan.json"
+        module_dir = root / "deploy" / tool
+        record = invoke(
+            f"scan-{tool}-modules",
+            [
+                "trivy",
+                "fs",
+                "--skip-db-update",
+                "--scanners",
+                "vuln",
+                "--list-all-pkgs",
+                "--exit-code",
+                "1",
+                "--format",
+                "json",
+                "--output",
+                str(cargo_scan),
+                str(module_dir),
+            ],
+            cargo_scan.name,
+            trivy,
+            output=True,
+        )
+        try:
+            classify_scan_result(
+                record,
+                cargo_module_findings(
+                    read_json(cargo_scan), cargo_packages(module_dir / "Cargo.lock")
+                ),
+            )
+        except (GateError, BuildError, OSError, ValueError, KeyError, TypeError):
+            record["outcome"] = "FAIL"
+    scanner_scan = directory / "scanner-binaries-scan.json"
     record = invoke(
-        "scan-go-modules",
+        "scan-scanner-binaries",
         [
             "trivy",
             "fs",
@@ -694,19 +858,16 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
             "--format",
             "json",
             "--output",
-            str(go_scan),
-            str(root / "deploy/caddy"),
+            str(scanner_scan),
+            str(scanner_dir),
         ],
-        go_scan.name,
+        scanner_scan.name,
         trivy,
         output=True,
     )
     try:
-        classify_scan_result(
-            record,
-            go_module_findings(read_json(go_scan), go_requirements(root / "deploy/caddy/go.mod")),
-        )
-    except (GateError, BuildError, OSError, ValueError, KeyError, TypeError):
+        classify_scan_result(record, scanner_binary_findings(read_json(scanner_scan), root))
+    except (GateError, OSError, ValueError, KeyError, TypeError):
         record["outcome"] = "FAIL"
     images = {f"base-{key}": value for key, value in data["base_images"].items()} | {
         f"stage-{key}": value for key, value in data["stages"].items()
@@ -723,6 +884,7 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
                 "--skip-db-update",
                 "--scanners",
                 "vuln,secret",
+                "--list-all-pkgs",
                 "--exit-code",
                 "1",
                 "--exit-on-eol",
@@ -785,12 +947,17 @@ def audit(root: Path, candidate_path: Path, directory: Path, gate: str) -> bool:
         "export-dev",
         "python-runtime",
         "python-dev",
-        "npm-audit",
-        "npm-inventory",
-        "npm-signatures",
-        "npm-target-signatures",
+        "pnpm-audit",
+        "pnpm-inventory",
+        "pnpm-signatures",
+        "pnpm-target-signatures",
         "trivy-db",
         "scan-go-modules",
+        "scan-gitleaks-modules",
+        "scan-trivy-modules",
+        "scan-scanner-binaries",
+        "scan-uv-modules",
+        "scan-pnpm-modules",
     } | {f"{kind}-{key}" for kind in ("scan", "sbom") for key in images}
     if not required <= records.keys():
         raise GateError("required audit scope missing")
@@ -828,16 +995,21 @@ def aggregate(candidate_path: Path, audit_dir: Path, review_dir: Path, gate: str
         "export-dev",
         "python-runtime",
         "python-dev",
-        "npm-audit",
-        "npm-inventory",
-        "npm-signatures",
-        "npm-target-signatures",
+        "pnpm-audit",
+        "pnpm-inventory",
+        "pnpm-signatures",
+        "pnpm-target-signatures",
         "trivy-db",
         "scan-go-modules",
+        "scan-gitleaks-modules",
+        "scan-trivy-modules",
+        "scan-scanner-binaries",
+        "scan-uv-modules",
+        "scan-pnpm-modules",
     } | {f"{kind}-{key}" for kind in ("scan", "sbom") for key in image_keys}
     if not required <= results.keys():
         raise GateError("required audit scope missing")
-    for key in ("python-runtime", "python-dev", "npm-audit", "trivy-db"):
+    for key in ("python-runtime", "python-dev", "pnpm-audit", "trivy-db"):
         check_freshness(results[key], started, ended)
         if "expires_at" in results[key] and timestamp(results[key]["expires_at"]) <= datetime.now(
             UTC
@@ -861,12 +1033,16 @@ def aggregate(candidate_path: Path, audit_dir: Path, review_dir: Path, gate: str
         raise GateError("review does not cover exactly the outstanding audit findings")
     for key in required:
         record = results[key]
+        if record.get("scope") != key:
+            raise GateError("audit scope identity mismatch")
         verify_audit_collection(record, audit_dir, candidate)
         if key in pending:
             verify_audit_dispositions(record, dispositions[key], review_dir, candidate)
     require_results(MANUAL_SCOPES, reviews["results"], candidate)
     for key in MANUAL_SCOPES:
         record = reviews["results"][key]
+        if record.get("scope") != key:
+            raise GateError("review scope identity mismatch")
         if not record.get("reviewer"):
             raise GateError("named reviewer evidence required")
         verify_record(record, review_dir, candidate)
