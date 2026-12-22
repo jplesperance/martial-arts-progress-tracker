@@ -1,7 +1,7 @@
 # Application Feature Roadmap
 
-Status: Approved first-release roadmap | Owner: TBD | Last reviewed: 2026-12-16
-Evidence base: `a4071ab612307f135fc0a26593857686219219bd`, `main`, and the current uncommitted inception, ADR and threat-model documents.
+Status: Approved first-release roadmap | Owner: TBD | Last reviewed: 2026-12-22 (R001 integration)
+Inception evidence base: `a4071ab612307f135fc0a26593857686219219bd`. R001 integration evidence base: protected `main` at `805ad544710b84a72c323de6f68207f8189074f9`.
 
 ## Product and architecture references
 
@@ -17,13 +17,13 @@ individual requirement rows remain Draft. The maintainer explicitly approved the
 R001–R012 feature scopes, priorities and hard dependencies on 2026-12-16. All features are P0
 because they deliver required first-release capabilities or necessary foundations.
 The dependency graph controls sequencing. Each feature must pass its applicable gates.
-R001 has completed G03 implementation verification and is Validating, with the reviewed exact candidate and actual isolated acceptance recorded. G04 integration-readiness and G05 release remain pending. No integration revision exists. See the [R001 validation record](../specs/001-secure-application-foundation/validation.md).
+R001 is Integrated at `805ad544710b84a72c323de6f68207f8189074f9` on protected `main`. G03 and G04 passed, the maintainer authorized PR #1 integration, and the integrated tree matches the reviewed candidate. G05 remains pending for the separately authorized release milestone. The R001 prerequisite for R002 is satisfied; R002 still requires its own readiness and design gates. See the [R001 validation record](../specs/001-secure-application-foundation/validation.md).
 
 ## Feature Registry
 
 | ID | Feature | Priority | Dependencies | Status | Spec Directory | Integration Revision |
 | --- | --- | --- | --- | --- | --- | --- |
-| R001 | Secure application foundation | P0 | — | Validating | [specs/001-secure-application-foundation](../specs/001-secure-application-foundation/spec.md) | — |
+| R001 | Secure application foundation | P0 | — | Integrated | [specs/001-secure-application-foundation](../specs/001-secure-application-foundation/spec.md) | `805ad544710b84a72c323de6f68207f8189074f9` |
 | R002 | Local accounts and authorization foundation | P0 | R001 | Approved | — | — |
 | R003 | Style curricula and membership | P0 | R002 | Approved | — | — |
 | R004 | Configurable progression standards and revisions | P0 | R003 | Approved | — | — |
@@ -349,3 +349,4 @@ flowchart TD
 | 2026-12-18 | R001 | Planning — IMPLEMENT entry ready | Maintainer approved reference Ubuntu/Docker, GitHub Actions, bounded protected journal and final T001; G02 recorded in feature validation. |
 | 2026-12-18 | R001 | Planning → Implementing | Maintainer invoked `$speckit-implement`; T001–T024 completed with local evidence, T025 packaging acceptance blocked by lack of accessible authorized isolated Docker host. G03 remains blocked. |
 | 2026-12-22 UTC | R001 | Implementing → Validating | G03 PASS, T001–T044 complete. Exact candidate evidence V079–V083 in R001 validation; G04/G05 remain pending. |
+| 2026-12-22 UTC | R001 | Validating → Integration Ready → Integrated | G04 PASS (V086), approved PR #1 merged into protected `main` at `805ad544710b84a72c323de6f68207f8189074f9` (V087). Actual tree and post-integration checks verified. T045–T047 complete; G05 pending. |
