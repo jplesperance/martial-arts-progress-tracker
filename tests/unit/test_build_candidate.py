@@ -92,7 +92,15 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
     }
     revision = "a" * 40
     monkeypatch.setattr(builder, "clean_source", lambda path: (revision, inputs))
-    monkeypatch.setattr(builder, "image_id", lambda root, reference: "sha256:" + "1" * 64)
+    monkeypatch.setattr(
+        builder,
+        "image_id",
+        lambda root, reference: (
+            "sha256:" + "2" * 64
+            if reference.startswith("r001-candidate-proxy:")
+            else "sha256:" + "1" * 64
+        ),
+    )
     commands = []
 
     def fake_run(args, cwd):
@@ -128,10 +136,16 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
     result = builder.build(root, evidence)
     assert result["revision"] == revision
     assert result["frontend_libc"] == "musl"
-    assert set(result["stages"]) == {"frontend-build", "python-build", "runtime"}
+    assert set(result["stages"]) == {"frontend-build", "python-build", "runtime", "proxy"}
     assert set(result["base_images"]) == {"python", "node", "uv", "caddy"}
-    assert {"app.tar", "proxy.tar", "runtime-requirements.txt"} <= result["reports"].keys()
-    assert len([cmd for cmd in commands if cmd[:3] == ["docker", "buildx", "build"]]) == 3
+    assert {"app.tar", "proxy.tar", "runtime-requirements.txt", "proxy-build.json"} <= result[
+        "reports"
+    ].keys()
+    proxy_save = next(
+        cmd for cmd in commands if cmd[:2] == ["docker", "save"] and cmd[-2].endswith("/proxy.tar")
+    )
+    assert proxy_save[-1] == result["stages"]["proxy"] != result["base_images"]["caddy"]
+    assert len([cmd for cmd in commands if cmd[:3] == ["docker", "buildx", "build"]]) == 4
     for name, digest in result["reports"].items():
         assert digest_file(evidence / name) == digest
 
@@ -144,7 +158,7 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
     second = builder.build(root, repeat)
     second_builds = [cmd for cmd in commands if cmd[:3] == ["docker", "buildx", "build"]]
     second_tags = {cmd[cmd.index("--tag") + 1] for cmd in second_builds}
-    assert len(first_tags) == len(second_tags) == 3
+    assert len(first_tags) == len(second_tags) == 4
     assert first_tags.isdisjoint(second_tags)
     assert set(result["stage_tags"].values()) == first_tags
     assert set(second["stage_tags"].values()) == second_tags

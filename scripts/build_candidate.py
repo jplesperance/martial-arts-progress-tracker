@@ -71,7 +71,7 @@ def image_references(manifest: dict[str, Any], dockerfile: str) -> dict[str, str
         raise BuildError("invalid pinned image inventory")
     froms = re.findall(r"^FROM\s+(\S+)", dockerfile, re.M)
     external_copies = re.findall(r"^COPY --from=(\S+@sha256:[0-9a-f]+)", dockerfile, re.M)
-    if set(froms + external_copies) != {images[key] for key in ("python", "node", "uv")}:
+    if set(froms + external_copies) != set(images.values()):
         raise BuildError("Dockerfile input differs from approved pins")
     return images
 
@@ -199,7 +199,7 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
     stage_ids = {}
     stage_tags = {}
     build_id = uuid4().hex
-    for target in ("frontend-build", "python-build", "runtime"):
+    for target in ("frontend-build", "python-build", "runtime", "proxy"):
         tag = f"r001-candidate-{target}:{revision}-{build_id}"
         stage_tags[target] = tag
         run(
@@ -318,7 +318,7 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
         json.loads(report.read_text()),
         libc=frontend_libc,
     )
-    for key, identifier in {"app": stage_ids["runtime"], "proxy": base_ids["caddy"]}.items():
+    for key, identifier in {"app": stage_ids["runtime"], "proxy": stage_ids["proxy"]}.items():
         archive = evidence / f"{key}.tar"
         run(["docker", "save", "--output", str(archive), identifier], root)
         reports[archive.name] = digest_file(archive)

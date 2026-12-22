@@ -386,7 +386,7 @@ def candidate_identity(
     expected_libc = read_json(root / "deploy/toolchain.lock.json")["images"]["node"]["libc"]
     if data.get("frontend_libc") != expected_libc:
         raise GateError("candidate frontend libc differs from approved image")
-    if set(data["stages"]) != {"frontend-build", "python-build", "runtime"} or set(
+    if set(data["stages"]) != {"frontend-build", "python-build", "runtime", "proxy"} or set(
         data["base_images"]
     ) != {"python", "node", "uv", "caddy"}:
         raise GateError("incomplete image scope")
@@ -394,6 +394,7 @@ def candidate_identity(
         "frontend-build-build.json",
         "python-build-build.json",
         "runtime-build.json",
+        "proxy-build.json",
         "frontend-packages.json",
         "python-build-packages.json",
         "runtime-packages.json",

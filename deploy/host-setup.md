@@ -22,8 +22,9 @@ Copy [profile.env.example](profile.env.example) to an absolute operator-owned
 directory mode 0700, file mode 0600. Replace all illustrative values with the
 approved isolated profile. Generate a fresh canonical installation UUID.
 Set the locally installed exact app/proxy image IDs (`sha256:` plus 64 hex digits).
-The proxy image must be the approved Caddy image from the lock; inspect the image
-ID associated with its pinned digest after loading it. Select distinct,
+Use the candidate manifest's runtime and proxy stage IDs after loading the verified
+archives. The proxy stage is derived from the pinned Caddy base with reviewed,
+signed Alpine package updates. Select distinct,
 non-overlapping ingress/backend subnets, trusted IPv4/IPv6 prefixes, host interface
 and approved proxy/app addresses; ensure no collisions with existing networks.
 The guard parses the profile as data, rejecting shell expansions, unknown fields

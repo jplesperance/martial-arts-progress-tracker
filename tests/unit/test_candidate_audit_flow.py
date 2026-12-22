@@ -63,6 +63,7 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
             "runtime": "sha256:" + "5" * 64,
             "python-build": "sha256:" + "6" * 64,
             "frontend-build": "sha256:" + "7" * 64,
+            "proxy": "sha256:" + "8" * 64,
         },
     }
     monkeypatch.setattr(verifier, "candidate_identity", lambda *a, **k: (data, "candidate"))
@@ -166,6 +167,9 @@ def test_completed_scans_preserve_findings_and_require_review(tmp_path, monkeypa
     result = index["results"]["scan-stage-runtime"]
     assert result["outcome"] == "REVIEW_REQUIRED" and result["exit_status"] == 1
     assert index["results"]["sbom-stage-runtime"]["outcome"] == "PASS"
+    assert index["results"]["scan-stage-proxy"]["outcome"] == "PASS"
+    assert index["results"]["sbom-stage-proxy"]["outcome"] == "PASS"
+    assert index["results"]["scan-base-caddy"]["outcome"] == "PASS"
     assert index["results"]["npm-inventory"]["outcome"] == "PASS"
     assert index["results"]["npm-target-signatures"]["outcome"] == "PASS"
     review_dir = tmp_path / "review"
@@ -300,6 +304,7 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
         "frontend-build-build.json",
         "python-build-build.json",
         "runtime-build.json",
+        "proxy-build.json",
         "frontend-packages.json",
         "python-build-packages.json",
         "runtime-packages.json",
@@ -317,7 +322,7 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
         "frontend_libc": "musl",
         "locks": lock_digests,
         "base_images": {name: image for name in ("python", "node", "uv", "caddy")},
-        "stages": {name: image for name in ("frontend-build", "python-build", "runtime")},
+        "stages": {name: image for name in ("frontend-build", "python-build", "runtime", "proxy")},
         "reports": reports,
     }
     manifest = evidence / "candidate.json"
