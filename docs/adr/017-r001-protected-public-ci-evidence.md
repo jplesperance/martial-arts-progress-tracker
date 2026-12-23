@@ -2,6 +2,7 @@
 
 - Status: Accepted, 2026-12-22 UTC, by the project maintainer for the G04 candidate.
 - Scope: replace the private-repository-only evidence transport and reviewer-environment portion of R001 CI. Preserve the fresh candidate audit, immutable identity, independent review, and protected integration gate requirements.
+- Amendment: ADR-018 replaces manual protected-environment review locator setup with an enforced pre-approval binding job. The remaining encrypted transport and maintainer review decision remains applicable.
 
 ## Context and decision
 

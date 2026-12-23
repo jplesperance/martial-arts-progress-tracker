@@ -163,6 +163,18 @@ ADR-011/012 and V066–V070 capture the signed Alpine security patches and locke
 
 ### R001 integration (2026-12-22 UTC)
 
-**Current R001 status: Integrated.** G04 passed for the exact proposed merge `bc2aa7e4a9324687e9892c7bc8f7f33b054ad745`, run 50992812446, original audit/review attempt 2 and targeted quality/aggregate retry attempt 3. The maintainer approved the exact protected evidence and integration readiness, then expressly authorized merging PR #1. Actual protected `main` integration revision `805ad544710b84a72c323de6f68207f8189074f9` preserves both approved parents and the exact reviewed tree `4405916e2c3f8e27cbf7cd02a66e006dfe1dad42`. Post-integration local Python and frontend quality, tests, coverage and OpenAPI contract verification passed. The immutable reviewed evidence and final decision are indexed in [V086–V087](../specs/001-secure-application-foundation/validation.md#r001-g04-and-integration-evidence). T045–T047 completed. G05/T048 remains pending; no release or deployment has occurred.
+**R001 initial integration: Integrated.** G04 passed for the exact proposed merge `bc2aa7e4a9324687e9892c7bc8f7f33b054ad745`, run 50992812446, original audit/review attempt 2 and targeted quality/aggregate retry attempt 3. The maintainer approved the exact protected evidence and integration readiness, then expressly authorized merging PR #1. Actual protected `main` integration revision `805ad544710b84a72c323de6f68207f8189074f9` preserves both approved parents and the exact reviewed tree `4405916e2c3f8e27cbf7cd02a66e006dfe1dad42`. Post-integration local Python and frontend quality, tests, coverage and OpenAPI contract verification passed. The immutable reviewed evidence and final decision are indexed in [V086–V087](../specs/001-secure-application-foundation/validation.md#r001-g04-and-integration-evidence). T045–T047 completed. G05/T048 remains pending; no release or deployment has occurred.
 
 R002 now has its actual R001 integration prerequisite satisfied. Its account/authorization design must use the integrated local HTTPS/HTTP1.1, internal mTLS, storage initialization and migration, protected diagnostics, status interface and verification/evidence controls. Reassess the two approved R001-only ASVS gaps (V11.3.3 authenticated storage and V16.4.3 incident review/logging) at R002 G02 before authenticated activity or account data. R011 retains its USB backup and controlled restore scope and R004/R006 prerequisites; reuse the integrated storage/recovery contracts and review encryption/key separation at its design gate. R002 and R011 statuses remain Approved pending their respective readiness decisions.
+
+### R001 protected review ordering correction (2026-12-23 UTC)
+
+Corrective G04 passed and PR #2 merged into protected main at
+`862aba19f0489071a06f84890d889cae32890efb` (V091). Foundation-only G05
+technical acceptance passed on attempts 1 and 3 of run 51252619255.
+Protected verification failed because approval occurred before review locator
+binding; attempt 2 failed the generic candidate build before audit. The
+maintainer approved ADR-018 to require the exact sealed evidence ref before
+requesting protected approval. Current corrective branch
+`fix/r001-protected-review-ordering` requires fresh G04 and G05 verification.
+The first application release milestone still includes R001–R012.
