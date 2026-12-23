@@ -94,3 +94,15 @@ def test_evidence_unseal_requires_key_before_openpgp_import(tmp_path: Path, monk
     assert "protected review key required" in result.stderr
     assert not gpg_invoked.exists()
     assert not destination.exists()
+
+
+def test_hosted_docker_upgrade_quiesces_old_runtime_and_verifies_versions() -> None:
+    script = Path("deploy/ci-docker.sh").read_text()
+    assert "RUNNER_ENVIRONMENT:-} == github-hosted" in script
+    stop = script.index("systemctl stop docker.service docker.socket")
+    install = script.index("apt-get install")
+    runtime = script.index("systemctl restart containerd.service")
+    restart = script.index("systemctl restart docker.service")
+    retry = script.index("systemctl start docker.service")
+    verify = script.index("docker version --format")
+    assert stop < install < runtime < restart < retry < verify

@@ -21,13 +21,22 @@ done < "$lock"
 [[ ${#packages[@]} == 6 ]]
 chmod 755 "$work"
 chmod 644 "${packages[@]}"
+# Quiesce the disposable runner's old daemon and socket before upgrading its
+# container runtime. Restart containerd before starting the pinned Docker daemon.
+sudo -n systemctl stop docker.service docker.socket
 sudo -n apt-get install --yes --no-install-recommends --no-remove "${packages[@]}"
 for package in "${packages[@]}"; do
     name=$(dpkg-deb --field "$package" Package)
     expected=$(dpkg-deb --field "$package" Version)
     test "$(dpkg-query -W -f '${Version}' "$name")" = "$expected"
 done
-sudo -n systemctl restart docker
+sudo -n systemctl restart containerd.service
+if ! sudo -n systemctl restart docker.service; then
+    sudo -n systemctl status docker.service --no-pager --lines=10 || true
+    sudo -n systemctl reset-failed docker.service
+    sudo -n systemctl restart containerd.service
+    sudo -n systemctl start docker.service
+fi
 test "$(docker version --format '{{.Server.Version}}')" = 29.10.2
 compose_version=$(docker compose version --short)
 test "${compose_version#v}" = 5.8.1
