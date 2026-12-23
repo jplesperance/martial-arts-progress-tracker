@@ -33,5 +33,5 @@ checking and configured GitHub Actions workflows are described in the
 For authorized isolated tests use the documented [operator contract](specs/001-secure-application-foundation/contracts/operations.md).
 Run authoring-environment tests with `uv run --no-sync pytest -m 'not e2e'` and frontend
 checks with `pnpm --dir frontend run test:coverage`. Packaged acceptance requires the
-authorized isolated reference environment; G03 passed against the exact isolated candidate. G04 integration and G05 release remain pending. See the
+authorized isolated reference environment. R001 passed G03 and G04, integrated on protected `main`, and passed its foundation-only G05 release-readiness milestone. See the
 [validation record](specs/001-secure-application-foundation/validation.md).

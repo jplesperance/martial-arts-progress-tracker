@@ -175,6 +175,18 @@ technical acceptance passed on attempts 1 and 3 of run 51252619255.
 Protected verification failed because approval occurred before review locator
 binding; attempt 2 failed the generic candidate build before audit. The
 maintainer approved ADR-018 to require the exact sealed evidence ref before
-requesting protected approval. Current corrective branch
-`fix/r001-protected-review-ordering` requires fresh G04 and G05 verification.
-The first application release milestone still includes R001–R012.
+requesting protected approval. The corrective branch
+`fix/r001-protected-review-ordering` subsequently passed fresh G04 and was merged
+as PR #3, with final G05 acceptance recorded below. The first application release
+milestone still includes R001–R012.
+
+
+### R001 foundation readiness closeout (2026-12-23 UTC, current)
+
+**R001 Integrated and foundation-only G05 PASS. T001–T048 complete.** Protected `main` at `5c17fcbb753c435015ae419074b9fe6d193bbfc6` is the actual final corrective integration and G05 candidate source. PR #3 passed all eight G04 checks and matched the reviewed proposed merge tree. Fresh G05 run 51381981138 attempt 2 passed all eight CI checks and exact protected maintainer approval at 21:11:22 UTC. Actual acceptance included 119 Python tests, 90.20% combined coverage, all 28 packaged tests and 20 Firefox loads (max 0.678 s), full dependency/provenance and security/contract reviews, fresh init/recovery and offline reboot on the patched isolated reference guest. The dedicated guest is stopped and disposable disk locked. See [V094–V096](../specs/001-secure-application-foundation/validation.md#r001-final-corrective-integration-and-g05-closeout) and [final sealed G05 decision](https://github.com/jplesperance/martial-arts-progress-tracker/commit/b38d80e087e2958294ec02a71a27f588a231a3aa). Earlier blocked/failed entries above are historical.
+
+The foundation release-readiness milestone is complete. Actual product publication/deployment remains a separate authorized activity, and the full first application release still includes R001–R012. The [roadmap](../docs/roadmap.md) records the verified integration revision and downstream dependencies.
+
+**Hosted CI patch follow-up:** Jesse explicitly accepted temporary hosted-kernel risks for Ubuntu 24.04 Azure USN-9899-1 (including CVE-2026-139281) and AWS CVE-2026-139281 on the current R001 G05 attempt. These are applicable residual risks, and the isolated guest was patched to `7.0.0-56-generic`. At the next integration/release check or provider patch availability, and no later than **2027-01-22 19:52 UTC**, verify actual hosted running kernel and signed package versions for both variants against the publisher fixes. Reassess at material changes and before any broader/public release. See [temporary exceptions and remediation](../specs/001-secure-application-foundation/validation.md#temporary-g05-hosted-kernel-risk-acceptances). The maintainer's rationale is limited personal use and disproportionate CI hardening costs at the foundation stage.
+
+**R002 next:** R001's integration prerequisite is satisfied. Perform the R002 SPECIFY-readiness assessment and its own G01/G02 and IMPLEMENT-readiness decisions. Preserve the integrated storage initialization/migrations, local HTTPS/HTTP1.1 and internal mTLS, protected diagnostics and verification interfaces. Reassess ASVS V11.3.3 authenticated storage and V16.4.3 incident review/logging before accounts or authenticated activity. R011 retains USB backup and controlled restore and its approved dependencies. R002 remains Approved until its own readiness decision is recorded.

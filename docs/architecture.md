@@ -88,7 +88,7 @@ the evolving data and access boundaries.
 ADR-001 through ADR-005 carry Approved status metadata. Their own remaining-work
 sections identify proposed details and unresolved questions that still need the
 relevant feature decision. This architecture's approval records the application-wide
-constraints. ADR-006 separately records the maintainer-approved R001 design and G02 entry; actual G03 runtime verification passed. Integration and release gates remain pending.
+constraints. ADR-006 separately records the maintainer-approved R001 design and G02 entry; actual G03 runtime verification, G04 integration and the foundation-only G05 release-readiness milestone passed. See the [R001 validation record](../specs/001-secure-application-foundation/validation.md#r001-final-corrective-integration-and-g05-closeout).
 
 - [ADR-001 — Application and deployment topology](adr/001-application-topology.md)
 - [ADR-002 — Local identity and style-scoped authorization](adr/002-identity-and-access.md)
