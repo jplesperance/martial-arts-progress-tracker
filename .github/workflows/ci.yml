@@ -70,7 +70,7 @@ jobs:
           persist-credentials: false
       - run: deploy/ci-bootstrap.sh scanners
       - run: uv sync --locked --no-default-groups --group dev --no-build --python "$R001_CI_PYTHON" --no-python-downloads
-      - run: shellcheck deploy/guarded-compose deploy/verify-firewall deploy/ci-bootstrap.sh deploy/alpine-patches/install.sh deploy/uv/install-rust.sh deploy/uv/build.sh deploy/scanners/build.sh deploy/evidence/transport.sh deploy/ci-docker.sh
+      - run: shellcheck deploy/guarded-compose deploy/verify-firewall deploy/ci-bootstrap.sh deploy/alpine-patches/install.sh deploy/uv/install-rust.sh deploy/uv/build.sh deploy/scanners/build.sh deploy/evidence/transport.sh deploy/evidence/bind-review.sh deploy/ci-docker.sh
       - name: Scan the exact clean tracked candidate source
         run: |
           install -d -m 700 "$RUNNER_TEMP/r001-static-source" "$RUNNER_TEMP/r001-static"
@@ -126,8 +126,24 @@ jobs:
           path: ${{ runner.temp }}/r001-candidate.tar.gpg
           compression-level: 0
           if-no-files-found: error
+  review-binding:
+    needs: [python-quality, python-tests, frontend-quality, security-static, dependency-audit]
+    if: github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    outputs:
+      commit: ${{ steps.bind.outputs.commit }}
+      sha256: ${{ steps.bind.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Bind the published exact gate review
+        id: bind
+        run: bash deploy/evidence/bind-review.sh
   feature-verification:
-    needs: dependency-audit
+    needs: [dependency-audit, review-binding]
     if: github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     environment: ${{ inputs.gate == 'G05' && 'r001-release-review' || 'r001-isolated-review' }}
@@ -148,8 +164,8 @@ jobs:
           path: ${{ runner.temp }}/r001-encrypted
       - name: Decode the reviewed exact candidate and evidence
         env:
-          R001_REVIEW_COMMIT: ${{ vars.R001_REVIEW_COMMIT }}
-          R001_REVIEW_SHA256: ${{ vars.R001_REVIEW_SHA256 }}
+          R001_REVIEW_COMMIT: ${{ needs.review-binding.outputs.commit }}
+          R001_REVIEW_SHA256: ${{ needs.review-binding.outputs.sha256 }}
           R001_EVIDENCE_PRIVATE_KEY: ${{ secrets.R001_EVIDENCE_PRIVATE_KEY }}
         run: |
           [[ "$R001_REVIEW_COMMIT" =~ ^[a-f0-9]{40}$ && "$R001_REVIEW_SHA256" =~ ^[a-f0-9]{64}$ ]]
@@ -164,10 +180,10 @@ jobs:
       - run: uv run --no-sync python scripts/verify_contract.py --expected specs/001-secure-application-foundation/contracts/openapi.yaml --actual "$RUNNER_TEMP/generated-openapi.json"
   integration-readiness:
     if: always()
-    needs: [python-quality, python-tests, frontend-quality, security-static, dependency-audit, feature-verification]
+    needs: [python-quality, python-tests, frontend-quality, security-static, dependency-audit, review-binding, feature-verification]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every mandatory job result
         env:
           REQUIRED_RESULTS: ${{ toJSON(needs) }}
-        run: jq -e 'length == 6 and all(.[]; .result == "success")' <<< "$REQUIRED_RESULTS"
+        run: jq -e 'length == 7 and all(.[]; .result == "success")' <<< "$REQUIRED_RESULTS"

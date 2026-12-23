@@ -1,7 +1,7 @@
 # R001 GitHub Actions candidate verification
 
 The workflows in `.github/workflows/ci.yml` and `.github/workflows/release.yml`
-are integrated into protected `main` at `805ad544710b84a72c323de6f68207f8189074f9`. ADR-017 records the approved public-repository encrypted evidence and maintainer-review mechanism. Actual protection, exact-candidate statuses, artifact access and reviewer approval were verified for G04 in V086; fresh G05 verification remains required. See the [R001 validation record](../specs/001-secure-application-foundation/validation.md#r001-g04-and-integration-evidence).
+use the public-repository encrypted evidence and maintainer-review mechanism approved in ADR-017. ADR-018 governs the ordering of review publication, immutable binding and approval. Actual corrective G04 and integration evidence appears in the [R001 validation record](../specs/001-secure-application-foundation/validation.md#r001-g04-and-integration-evidence).
 
 ## Required repository configuration
 
@@ -13,7 +13,7 @@ with G05 and requires `release-verification` success.
 
 Use encrypted artifact transport and preserve raw evidence on the authorized isolated guest.
 Restrict the `r001-isolated-review` and `r001-release-review` environments to
-maintainer-approved review, candidate sources and approved branches. For the exact original candidate run, set `R001_REVIEW_COMMIT` and `R001_REVIEW_SHA256` in the protected environment to the immutable review ciphertext commit and its SHA-256. Supply the dedicated `R001_EVIDENCE_PRIVATE_KEY` only as a protected environment secret. Do not provide deployment secrets to pull request jobs.
+maintainer-approved review, candidate sources and approved branches. The `review-binding` job waits for the exact gate/run/attempt evidence ref after all five prerequisite jobs succeed. It resolves the single ciphertext file and passes the immutable commit and SHA-256 as job outputs to protected `feature-verification`. Both are bound before the environment can request approval. Supply the dedicated `R001_EVIDENCE_PRIVATE_KEY` only as a protected environment secret. Do not provide deployment secrets to pull request jobs.
 The release caller explicitly forwards the named `R001_EVIDENCE_PRIVATE_KEY` secret to the reusable verification workflow, which declares that binding required. The protected release job resolves the environment-specific secret after maintainer approval. An absent private key fails before OpenPGP import. Keep the key out of repository-level secrets and other jobs.
 Both workflows default to contents read access. Only evidence download requires
 read access to Actions. Review the actual repository protection, evidence access
@@ -34,7 +34,7 @@ enter tracked files or review artifacts.
 
 For packaged acceptance in the approved isolated environment, obtain the exact
 app/proxy archives from the restricted candidate artifact, verify their hashes
-and loaded image IDs, and exercise the applicable quickstart scenarios. Independent reviewers supply the exact `review-index.json` and referenced reports in the restricted isolated guest review directory. Seal that directory with `deploy/evidence/transport.sh seal`; publish the resulting `review.tar.gpg` alone on a separate evidence ref, and set the protected environment variables to the exact commit and ciphertext hash. The reviewer binds the evidence index to the exact SHA-256 of `candidate.json`, source revision, gate, and original gate run ID/attempt. Install and verify both exact review variables before the maintainer approves the pending protected environment job. The job snapshots its environment when it starts. The maintainer approves only after verifying the sealed evidence, before decryption and aggregate. A missing, tampered, stale or mismatched review fails the gate.
+and loaded image IDs, and exercise the applicable quickstart scenarios. Independent reviewers supply the exact `review-index.json` and referenced reports in the restricted isolated guest review directory. Seal that directory with `deploy/evidence/transport.sh seal` and publish only the resulting `review.tar.gpg` as a single regular file in the evidence ref `refs/heads/r001-evidence/<lowercase-gate>-<run-id>-<attempt>`. The reviewer binds the evidence index to the exact SHA-256 of `candidate.json`, source revision, gate, and original gate run ID/attempt. The unprivileged binding job waits up to 90 minutes for this exact ref, verifies its one nonempty ciphertext file, calculates its hash and passes the immutable commit and digest as job outputs. Once binding succeeds, the maintainer verifies that the binding job output commit and SHA-256 equal the exact sealed independently reviewed artifact, then approves the protected environment. The protected job fetches the pinned commit, rechecks the ciphertext SHA-256, decrypts and verifies the exact review index and candidate. A missing, tampered, stale or mismatched review fails the gate. All seven prerequisite job outcomes, including review binding, must succeed for the always-running aggregate. The seven established protected branch status names remain required.
 
 The index uses `gate`, `revision`, `candidate`, `gate_run_id`, `gate_run_attempt`
 and a `results` map. Required keys are `isolated-host`, `firefox`,

@@ -18,6 +18,13 @@ contents under the approved protection. Service roots are read-only; no Docker
 socket, privileged containers or host devices are mounted. The guard refuses
 unmounted, wrong, overlapping or incorrectly owned directories.
 
+The tracked public `deploy/Caddyfile` is mounted read-only and must be readable
+by the proxy's UID/GID 10002. A normal 0644 checkout satisfies this requirement.
+The synthetic acceptance fixture `tests/integration/persistence_fixture.py`
+likewise needs read access for UID/GID 10001 when running the isolated tests.
+Use the exact tracked file contents. Keep service credentials and protected
+storage at their documented restricted permissions.
+
 Copy [profile.env.example](profile.env.example) to an absolute operator-owned
 directory mode 0700, file mode 0600. Replace all illustrative values with the
 approved isolated profile. Generate a fresh canonical installation UUID.
