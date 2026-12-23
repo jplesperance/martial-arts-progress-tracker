@@ -14,6 +14,7 @@ with G05 and requires `release-verification` success.
 Use encrypted artifact transport and preserve raw evidence on the authorized isolated guest.
 Restrict the `r001-isolated-review` and `r001-release-review` environments to
 maintainer-approved review, candidate sources and approved branches. For the exact original candidate run, set `R001_REVIEW_COMMIT` and `R001_REVIEW_SHA256` in the protected environment to the immutable review ciphertext commit and its SHA-256. Supply the dedicated `R001_EVIDENCE_PRIVATE_KEY` only as a protected environment secret. Do not provide deployment secrets to pull request jobs.
+The release caller explicitly forwards the named `R001_EVIDENCE_PRIVATE_KEY` secret to the reusable verification workflow, which declares that binding required. The protected release job resolves the environment-specific secret after maintainer approval. An absent private key fails before OpenPGP import. Keep the key out of repository-level secrets and other jobs.
 Both workflows default to contents read access. Only evidence download requires
 read access to Actions. Review the actual repository protection, evidence access
 and environment settings before any readiness decision.

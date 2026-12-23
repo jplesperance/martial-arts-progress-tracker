@@ -28,9 +28,10 @@ case "$mode" in
         if [[ -n ${R001_EVIDENCE_KEY_DIR:-} ]]; then
             keyring=$R001_EVIDENCE_KEY_DIR
         else
+            : "${R001_EVIDENCE_PRIVATE_KEY:?protected review key required}"
             keyring="$work/keys"
             mkdir -m 700 "$keyring"
-            printf '%s\n' "${R001_EVIDENCE_PRIVATE_KEY:?protected review key required}" | \
+            printf '%s\n' "$R001_EVIDENCE_PRIVATE_KEY" | \
                 gpg --homedir "$keyring" --batch --quiet --import
         fi
         actual=$(gpg --homedir "$keyring" --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10; exit}')

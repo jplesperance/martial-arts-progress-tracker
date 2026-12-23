@@ -11,3 +11,5 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       gate: G05
+    secrets:
+      R001_EVIDENCE_PRIVATE_KEY: ${{ secrets.R001_EVIDENCE_PRIVATE_KEY }}

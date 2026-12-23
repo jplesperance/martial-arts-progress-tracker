@@ -1,4 +1,5 @@
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -35,6 +36,10 @@ def test_gate_workflows_use_candidate_events_and_fresh_release_gate() -> None:
     assert "aggregate" in ci["jobs"]["feature-verification"]["steps"][-3]["run"]
     release = yaml.safe_load(Path(".github/workflows/release.yml").read_text())
     assert release["jobs"]["release-verification"]["with"]["gate"] == "G05"
+    assert ci["on"]["workflow_call"]["secrets"] == {"R001_EVIDENCE_PRIVATE_KEY": {"required": True}}
+    assert release["jobs"]["release-verification"]["secrets"] == {
+        "R001_EVIDENCE_PRIVATE_KEY": "${{ secrets.R001_EVIDENCE_PRIVATE_KEY }}"
+    }
 
 
 def test_public_ci_uploads_only_encrypted_successful_candidate_evidence() -> None:
@@ -53,6 +58,7 @@ def test_public_ci_uploads_only_encrypted_successful_candidate_evidence() -> Non
         assert any("transport.sh seal" in step.get("run", "") for step in steps)
     review_job = ci["jobs"]["feature-verification"]
     assert "r001-isolated-review" in review_job["environment"]
+    assert "r001-release-review" in review_job["environment"]
     assert "head.repo.full_name == github.repository" in review_job["if"]
     decrypt = next(
         step for step in review_job["steps"] if "R001_EVIDENCE_PRIVATE_KEY" in step.get("env", {})
@@ -65,3 +71,26 @@ def test_public_ci_uploads_only_encrypted_successful_candidate_evidence() -> Non
         if name != "feature-verification"
         for step in job["steps"]
     )
+
+
+def test_evidence_unseal_requires_key_before_openpgp_import(tmp_path: Path, monkeypatch) -> None:
+    ciphertext = tmp_path / "candidate.tar.gpg"
+    ciphertext.touch()
+    destination = tmp_path / "candidate"
+    gpg_invoked = tmp_path / "gpg-invoked"
+    gpg = tmp_path / "gpg"
+    gpg.write_text('#!/bin/bash\ntouch "$R001_TEST_GPG_MARKER"\nexit 1\n')
+    gpg.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    monkeypatch.setenv("R001_TEST_GPG_MARKER", str(gpg_invoked))
+    monkeypatch.delenv("R001_EVIDENCE_KEY_DIR", raising=False)
+    monkeypatch.delenv("R001_EVIDENCE_PRIVATE_KEY", raising=False)
+    result = subprocess.run(  # noqa: S603 - fixed isolated evidence transport arguments
+        ["/bin/bash", "deploy/evidence/transport.sh", "unseal", str(ciphertext), str(destination)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "protected review key required" in result.stderr
+    assert not gpg_invoked.exists()
+    assert not destination.exists()
