@@ -16,7 +16,7 @@ from starlette.responses import JSONResponse, Response
 from martial_arts_tracker.accounts import PasswordError
 from martial_arts_tracker.authorization import Action
 from martial_arts_tracker.config import AUTHORITY, Config
-from martial_arts_tracker.db import StorageError
+from martial_arts_tracker.db import AccountIntegrityError, StorageError
 from martial_arts_tracker.diagnostics import Event, emit
 from martial_arts_tracker.security import AUTH_PATHS, SESSION_PREFIX, response_headers
 from martial_arts_tracker.sessions import MAX_AGE, SESSION_COOKIE, SessionError, Sessions
@@ -193,8 +193,12 @@ def register_auth_routes(app: FastAPI, config: Config) -> None:
 
     @app.exception_handler(sqlite3.Error)
     @app.exception_handler(StorageError)
-    async def storage_failure(_request: Request, _error: StorageError | sqlite3.Error) -> Response:
-        emit(Event.INTEGRITY_FAILED)
+    async def storage_failure(_request: Request, error: StorageError | sqlite3.Error) -> Response:
+        emit(
+            Event.INTEGRITY_FAILED
+            if isinstance(error, AccountIntegrityError)
+            else Event.STORAGE_UNAVAILABLE
+        )
         return _failure(SessionError(503, "unavailable"))
 
     @app.get(

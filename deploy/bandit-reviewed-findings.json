@@ -1,6 +1,6 @@
 {
   "bandit_version": "1.9.4",
-  "approval": "R002 V024 and V025. Maintainer approved 12 independently reviewed findings in raw report 28234d04b738fc84b78f4eb09e453ed023d7cbe682e8a3a59575005411a090e3",
+  "approval": "R002 V024 and V025. Maintainer approved 12 independently reviewed findings in raw report 28234d04b738fc84b78f4eb09e453ed023d7cbe682e8a3a59575005411a090e3; V028 confirms identical findings and revised session-handler source binding.",
   "source_sha256": {
     "Dockerfile":
       "21f7fd22a5f24e67eb495db0476cfd70ae984bfbd890283559f5c09288b713b8",
@@ -29,7 +29,7 @@
     "src/martial_arts_tracker/__main__.py":
       "d8a0bdb3439a965bef93d846141c27ae2dcbbe71e6f63b4a97f3b9464d6c019c",
     "src/martial_arts_tracker/auth_http.py":
-      "98afe00264f469105648b97afef8efc9f20063b191d714a0f594c817cb7ba7d4",
+      "d9a7e7ed2087e2f105bd798342dc01492be30ad95b8ff44575e7e514232785a7",
     "src/martial_arts_tracker/config.py":
       "35887ca62f7dea01f5e9315c9d549033a8c74b26a7b481492f413f42ea1acf3c",
     "src/martial_arts_tracker/db.py":

@@ -1,5 +1,10 @@
 """R002 login and session transports on the ordinary app entry point."""
 
+import json
+import sqlite3
+from contextlib import closing
+
+import pytest
 from fastapi.testclient import TestClient
 
 ORIGIN = {
@@ -38,3 +43,21 @@ def test_login_requires_exact_origin_marker_and_json_shape(client: TestClient) -
     )
     assert invalid.status_code == 400
     assert invalid.json()["code"] == "bad_request"
+
+
+@pytest.mark.parametrize("failure", ["contention", "tamper"])
+def test_session_storage_failure_distinguishes_integrity_from_contention(
+    client: TestClient, app_config, capsys, failure: str
+) -> None:
+    with closing(sqlite3.connect(app_config.database)) as db:
+        if failure == "contention":
+            db.execute("BEGIN EXCLUSIVE")
+        else:
+            db.execute("UPDATE account_state SET mac=zeroblob(32)")
+            db.commit()
+        response = client.get("/api/v1/session")
+        db.rollback()
+    assert response.status_code == 503
+    assert response.json()["code"] == "unavailable"
+    events = [json.loads(line)["event_code"] for line in capsys.readouterr().err.splitlines()]
+    assert events == ["storage_unavailable" if failure == "contention" else "integrity_failed"]
