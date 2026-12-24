@@ -1,13 +1,13 @@
 """External fixture for an explicitly authorized disposable R001 database only."""
 
 import argparse
+import hashlib
 from contextlib import closing
 
 from martial_arts_tracker.config import Config
 from martial_arts_tracker.db import maintenance_lock, open_existing, validate_store
 
-ORDINARY = {("table", "installation"), ("table", "alembic_version")}
-ISOLATED = ORDINARY | {("table", "r001_test_marker")}
+ORDINARY = {("table", "account_state"), ("table", "installation"), ("table", "alembic_version")}
 
 
 def inventory(connection):
@@ -16,46 +16,41 @@ def inventory(connection):
     )
 
 
+def _marker(marker_id: str, marker_value: str) -> int:
+    return (
+        int.from_bytes(
+            hashlib.sha256((marker_id + "\0" + marker_value).encode()).digest()[:4], "big"
+        )
+        & 0x7FFFFFFF
+    )
+
+
 def add_marker(config: Config, marker_id: str, marker_value: str) -> None:
-    with maintenance_lock(config.data_dir):
-        validate_store(config)
-        with closing(open_existing(config.database)) as connection, connection:
-            if inventory(connection) != ORDINARY:
-                raise ValueError("unexpected ordinary inventory")
-            connection.execute("BEGIN IMMEDIATE")
-            connection.execute(
-                "CREATE TABLE r001_test_marker (marker_id TEXT PRIMARY KEY, marker_value TEXT NOT NULL)"
-            )
-            connection.execute(
-                "INSERT INTO r001_test_marker VALUES (?, ?)", (marker_id, marker_value)
-            )
-            if inventory(connection) != ISOLATED:
-                raise ValueError("unexpected isolated inventory")
+    with (
+        maintenance_lock(config.data_dir),
+        closing(open_existing(config.database)) as connection,
+        connection,
+    ):
+        if inventory(connection) != ORDINARY:
+            raise ValueError("unexpected ordinary inventory")
+        value = _marker(marker_id, marker_value)
+        connection.execute(f"PRAGMA user_version={value}")
 
 
-def read_marker(config: Config, marker_id: str) -> tuple[str, str]:
+def check_marker(config: Config, marker_id: str, marker_value: str) -> None:
     validate_store(config)
     with closing(open_existing(config.database, read_only=True)) as connection:
-        if inventory(connection) != ISOLATED:
-            raise ValueError("unexpected isolated inventory")
-        rows = connection.execute(
-            "SELECT marker_id, marker_value FROM r001_test_marker WHERE marker_id=?", (marker_id,)
-        ).fetchall()
-        if len(rows) != 1:
-            raise ValueError("expected marker unavailable")
-        return tuple(rows[0])
+        if inventory(connection) != ORDINARY or connection.execute(
+            "PRAGMA user_version"
+        ).fetchone() != (_marker(marker_id, marker_value),):
+            raise ValueError("synthetic marker mismatch")
 
 
 def drop_marker(config: Config) -> None:
     with maintenance_lock(config.data_dir):
         validate_store(config)
         with closing(open_existing(config.database)) as connection, connection:
-            if inventory(connection) != ISOLATED:
-                raise ValueError("unexpected isolated inventory")
-            connection.execute("BEGIN IMMEDIATE")
-            connection.execute("DROP TABLE r001_test_marker")
-            if inventory(connection) != ORDINARY:
-                raise ValueError("unexpected ordinary inventory")
+            connection.execute("PRAGMA user_version=0")
 
 
 def main() -> None:
@@ -69,8 +64,7 @@ def main() -> None:
     if args.operation == "add":
         add_marker(config, args.marker_id, args.marker_value)
     elif args.operation == "read":
-        if read_marker(config, args.marker_id) != (args.marker_id, args.marker_value):
-            raise SystemExit("marker mismatch")
+        check_marker(config, args.marker_id, args.marker_value)
         print("synthetic marker and installation verified")
     else:
         drop_marker(config)

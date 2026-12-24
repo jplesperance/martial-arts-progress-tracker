@@ -20,6 +20,9 @@ from scripts.build_candidate import (
     BUILD_STAGES,
     LOCK_INPUTS,
     NODE_LIBC_PROBE,
+    POLICY_LOOKUP_RUNTIME,
+    POLICY_LOOKUP_SHA256,
+    POLICY_LOOKUP_SOURCE,
     BuildError,
     cargo_packages,
     check_go_inventory,
@@ -27,6 +30,7 @@ from scripts.build_candidate import (
     check_pnpm_lock,
     check_uv_inventory,
     clean_source,
+    container_digest,
     digest_file,
     frontend_packages,
     go_requirements,
@@ -44,6 +48,10 @@ class GateError(ValueError):
 
 
 MANUAL_SCOPES = {
+    "auth-lifecycle",
+    "authorization-policy",
+    "account-storage",
+    "security-events",
     "isolated-host",
     "firefox",
     "protected-storage",
@@ -519,6 +527,7 @@ def candidate_identity(
         "python-build-packages.json",
         "runtime-packages.json",
         "runtime-requirements.txt",
+        "password-policy.sha256",
         "app.tar",
         "proxy.tar",
     }
@@ -531,6 +540,16 @@ def candidate_identity(
             raise GateError("candidate image identity mismatch")
     for name, digest in data["reports"].items():
         report_path(path.parent, name, digest)
+    if (
+        data["inputs"].get(POLICY_LOOKUP_SOURCE) != POLICY_LOOKUP_SHA256
+        or (path.parent / "password-policy.sha256").read_text().strip() != POLICY_LOOKUP_SHA256
+        or (
+            inspect_images
+            and container_digest(root, data["stages"]["runtime"], POLICY_LOOKUP_RUNTIME)
+            != POLICY_LOOKUP_SHA256
+        )
+    ):
+        raise GateError("candidate password policy identity mismatch")
     check_go_inventory(
         root, path.parent, read_json(root / "deploy/toolchain.lock.json")["tools"]["go"]["version"]
     )

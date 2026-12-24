@@ -35,11 +35,25 @@ operate_guarded_service() {
 set -euo pipefail
 umask 077
 
-[[ $# == 5 || $# == 7 ]] || fail 'invalid command arguments'
+[[ $# -ge 5 && $# -le 8 ]] || fail 'invalid command arguments'
 [[ $1 == --env-file && $3 == --project-name ]] || fail 'invalid command arguments'
 maintenance_args=()
-if [[ $# == 7 ]]; then
-    [[ $5 == migrate && $6 == --recover && $7 =~ ^\.pre-migrate-[a-zA-Z0-9_]+$ ]] || fail 'invalid recovery arguments'
+account_args=()
+if [[ $5 == account ]]; then
+    [[ $# -ge 7 && ( $7 == student || $7 == instructor ) ]] || fail 'invalid account arguments'
+    case "$6" in
+        create) [[ $# == 8 && $8 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$ ]] || fail 'invalid account username' ;;
+        reconcile) [[ $# == 8 && ( $8 == active || $8 == disabled ) ]] || fail 'invalid reconciliation status' ;;
+        reset-password|disable|enable) [[ $# == 7 ]] || fail 'invalid account arguments' ;;
+        *) fail 'invalid account operation' ;;
+    esac
+    account_args=("$6" "$7")
+    [[ $# == 7 ]] || account_args+=("$8")
+elif [[ $5 == account-key-restore ]]; then
+    [[ $# == 6 && $6 =~ ^/[a-zA-Z0-9_./@+-]+$ ]] || fail 'invalid recovery copy path'
+    key_recovery_copy=$6
+elif [[ $# != 5 ]]; then
+    [[ $# == 7 && $5 == migrate && $6 == --recover && $7 =~ ^\.pre-migrate-[a-zA-Z0-9_]+$ ]] || fail 'invalid recovery arguments'
     maintenance_args=("$6" "$7")
 fi
 profile=$2
@@ -47,7 +61,7 @@ project=$4
 operation=$5
 [[ $project =~ ^r001-[a-z0-9][a-z0-9-]{0,30}$ ]] || fail 'invalid project name'
 case "$operation" in
-    init|start|stop|status|migrate|replace) ;;
+    init|start|stop|status|migrate|replace|account-key-init|account-key-restore|account) ;;
     *) fail 'invalid operation' ;;
 esac
 
@@ -59,7 +73,7 @@ profile_dir=$(dirname -- "$profile")
 
 declare -A values=()
 required=(
-    R001_INSTALLATION_ID R001_HOST_IPV4 R001_HOST_IPV6 R001_TRUSTED_IPV4 R001_TRUSTED_IPV6
+    R002_ACCOUNT_KEY_FILE R001_INSTALLATION_ID R001_HOST_IPV4 R001_HOST_IPV6 R001_TRUSTED_IPV4 R001_TRUSTED_IPV6
     R001_LAN_INTERFACE R001_VOLUME_UUID R001_MAPPED_DEVICE R001_APP_DIR R001_PROXY_DIR
     R001_APP_TLS_DIR R001_PROXY_TLS_DIR R001_APP_IMAGE R001_PROXY_IMAGE
     R001_BACKEND_SUBNET R001_APP_PEER R001_PROXY_PEER R001_INGRESS_SUBNET R001_PROXY_INGRESS
@@ -67,7 +81,7 @@ required=(
 )
 while IFS= read -r entry || [[ -n "$entry" ]]; do
     [[ -z "$entry" || "$entry" == \#* ]] && continue
-    [[ "$entry" =~ ^(R001_[A-Z0-9_]+)=([a-zA-Z0-9_./:@,+-]+)$ ]] || fail 'invalid profile value'
+    [[ "$entry" =~ ^(R00[12]_[A-Z0-9_]+)=([a-zA-Z0-9_./:@,+-]+)$ ]] || fail 'invalid profile value'
     key=${BASH_REMATCH[1]}
     value=${BASH_REMATCH[2]}
     allowed=false
@@ -171,5 +185,110 @@ done
 for image in "$R001_APP_IMAGE" "$R001_PROXY_IMAGE"; do
     [[ $(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null) == "$image" ]] || fail 'approved local image missing'
 done
+
+key_dir=$(dirname -- "$R002_ACCOUNT_KEY_FILE")
+[[ "$R002_ACCOUNT_KEY_FILE" == /* && $(realpath -m -- "$R002_ACCOUNT_KEY_FILE") == "$R002_ACCOUNT_KEY_FILE" ]] || fail 'invalid account key path'
+[[ -d "$key_dir" && ! -L "$key_dir" && $(realpath -e -- "$key_dir") == "$key_dir" ]] || fail 'invalid account key parent'
+[[ $(stat -c %u -- "$key_dir") == "$EUID" && $(stat -c %a -- "$key_dir") == 700 ]] || fail 'account key parent must be operator-owned mode 700'
+key_mount=$(findmnt -n -o TARGET --target "$key_dir") || fail 'cannot verify account key filesystem'
+[[ -n "$key_mount" && $(findmnt -n -o UUID --target "$key_dir") != "$R001_VOLUME_UUID" ]] || fail 'account key must be outside protected data volume'
+
+if [[ "$operation" == account-key-restore ]]; then
+    running=$("${compose[@]}" ps --status running -q app) || fail 'cannot verify stopped service' 1
+    [[ -z "$running" ]] || fail 'application must be stopped' 3
+    python3 -I "$root/scripts/restore_account_key.py" "$key_recovery_copy" ||
+        fail 'account key restoration blocked; leave the service stopped' 1
+    exit 0
+fi
+
+if [[ "$operation" == account-key-init ]]; then
+    running=$("${compose[@]}" ps --status running -q app) || fail 'cannot verify stopped service' 1
+    [[ -z "$running" ]] || fail 'application must be stopped' 3
+    [[ ! -e "$R002_ACCOUNT_KEY_FILE" && ! -L "$R002_ACCOUNT_KEY_FILE" ]] || fail 'account key already exists' 3
+    python3 -I -c '
+import os, sqlite3, stat, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from martial_arts_tracker.protected_files import publish_exclusive
+from urllib.parse import quote
+path=Path(os.environ["R002_ACCOUNT_KEY_FILE"])
+database=Path(os.environ["R001_APP_DIR"])/"tracker.sqlite3"
+stage=None
+try:
+    if any(os.path.lexists(f"{database}{suffix}") for suffix in ("-wal", "-shm", "-journal")):
+        raise ValueError("storage sidecars")
+    if os.path.lexists(database):
+        info=database.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 10001 or info.st_nlink != 1:
+            raise ValueError("storage metadata")
+        connection=sqlite3.connect(f"file:{quote(str(database), safe=chr(47))}?mode=ro", uri=True)
+        try:
+            if connection.execute("select version_num from alembic_version").fetchall() != [("0001_foundation",)]:
+                raise ValueError("ineligible existing store")
+            if connection.execute("select 1 from sqlite_schema where name = ?", ("account_state",)).fetchone():
+                raise ValueError("existing account state")
+        finally:
+            connection.close()
+    descriptor,name=tempfile.mkstemp(prefix=".account-key-",dir=path.parent)
+    stage=Path(name)
+    with os.fdopen(descriptor,"wb") as output:
+        output.write(os.urandom(32))
+        output.flush()
+        os.fchown(output.fileno(),10001,10001)
+        os.fchmod(output.fileno(),0o400)
+        os.fsync(output.fileno())
+    publish_exclusive(stage,path)
+    stage=None
+    descriptor=os.open(path.parent,os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+except (OSError, ValueError, sqlite3.Error):
+    raise SystemExit(1)
+finally:
+    if stage is not None:
+        stage.unlink(missing_ok=True)
+' "$root/src" || fail 'account key initialization refused or incomplete' 1
+    exit 0
+fi
+
+[[ -f "$R002_ACCOUNT_KEY_FILE" && ! -L "$R002_ACCOUNT_KEY_FILE" ]] || fail 'account key unavailable'
+[[ $(stat -c '%u:%a:%h:%s' -- "$R002_ACCOUNT_KEY_FILE") == 10001:400:1:32 ]] || fail 'invalid account key metadata'
+if [[ "$operation" == account ]]; then
+    running=$("${compose[@]}" ps --status running -q app) || fail 'cannot verify app status' 1
+    if [[ -n "$running" ]]; then
+        [[ "${account_args[0]}" != reconcile ]] || fail 'application must be stopped' 3
+        [[ "$running" =~ ^[a-f0-9]{12,64}$ ]] || fail 'unexpected active app identity' 1
+        [[ $(docker inspect --format '{{.Image}} {{.Config.User}}' "$running") == "$R001_APP_IMAGE 10001:10001" ]] || fail 'running app image or identity rejected' 1
+        docker inspect --format '{{json .Mounts}}' "$running" | python3 -I -c '
+import json,os,sys
+try:
+    items={mount["Destination"]:mount for mount in json.load(sys.stdin)}
+    key=items["/run/r002-account-key"]
+    data=items["/var/lib/martial-arts-tracker"]
+    if key["Type"]!="bind" or key["Source"]!=os.environ["R002_ACCOUNT_KEY_FILE"] or key["RW"] is not False:
+        raise ValueError
+    if data["Type"]!="bind" or data["Source"]!=os.environ["R001_APP_DIR"] or data["RW"] is not True:
+        raise ValueError
+except (ValueError, KeyError, TypeError):
+    raise SystemExit(1)
+' || fail 'running app mount binding rejected' 1
+        invocation=(exec app python -m martial_arts_tracker account)
+    else
+        invocation=(run --rm --no-deps --pull never app account)
+    fi
+    result=0
+    "${compose[@]}" "${invocation[@]}" "${account_args[@]}" || result=$?
+    case "$result" in
+        0) outcome=success ;;
+        2) outcome=invalid ;;
+        3) outcome=conflict ;;
+        *) outcome=failure; result=1 ;;
+    esac
+    logger -t r002-operator -- "{\"event_code\":\"operator_account_result\",\"operation\":\"${account_args[0]}\",\"target_role\":\"${account_args[1]}\",\"actor_attribution\":\"local_operator\",\"outcome\":\"$outcome\"}" ||
+        fail 'operator audit unavailable; verify account state before retrying' 1
+    exit "$result"
+fi
 
 operate_guarded_service "$root/deploy/verify-firewall"

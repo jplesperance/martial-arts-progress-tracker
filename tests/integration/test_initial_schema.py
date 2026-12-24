@@ -11,10 +11,11 @@ IDENTITY = "cdbd829b-2578-4fe4-8d30-1b3d26cb984b"
 
 
 @pytest.fixture
-def config(tmp_path: Path) -> Config:
+def config(tmp_path: Path, account_key_path: Path) -> Config:
     return Config.from_mapping(
         {
             "R001_DATA_DIR": str(tmp_path),
+            "R002_ACCOUNT_KEY_FILE": str(account_key_path),
             "R001_INSTALLATION_ID": IDENTITY,
             "R001_PROXY_PEER": "172.31.80.2",
             "R001_BUILD_VERSION": "0.1.0-test",
@@ -32,7 +33,7 @@ def test_initial_revision_and_constraints(config: Config) -> None:
         ).fetchone() == (1, IDENTITY)
         assert conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
-        ).fetchall() == [("alembic_version",), ("installation",)]
+        ).fetchall() == [("account_state",), ("alembic_version",), ("installation",)]
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("INSERT INTO installation VALUES (?, ?, ?)", (2, IDENTITY, "x"))
 
@@ -42,6 +43,7 @@ def test_alembic_comparison_is_existing_only(app_config, monkeypatch) -> None:
     from alembic.config import Config as AlembicConfig
 
     monkeypatch.setenv("R001_DATA_DIR", str(app_config.data_dir))
+    monkeypatch.setenv("R002_ACCOUNT_KEY_FILE", str(app_config.key_file))
     monkeypatch.setenv("R001_INSTALLATION_ID", app_config.installation_id)
     monkeypatch.setenv("R001_PROXY_PEER", app_config.proxy_peer)
     monkeypatch.setenv("R001_BUILD_VERSION", app_config.version)

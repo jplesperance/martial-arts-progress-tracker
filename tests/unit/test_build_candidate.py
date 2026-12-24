@@ -105,6 +105,9 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
     monkeypatch.setattr(builder.shutil, "which", lambda name: str(host_uv))
     for name in ("go.mod", "go.sum", "go-toolchain.sha256", "main.go"):
         (root / "deploy/caddy" / name).write_text(Path("deploy/caddy", name).read_text())
+    corpus = root / builder.POLICY_LOOKUP_SOURCE
+    corpus.parent.mkdir()
+    corpus.write_bytes(Path(builder.POLICY_LOOKUP_SOURCE).read_bytes())
     inputs = {
         str(p.relative_to(root)): builder.digest_file(p) for p in root.rglob("*") if p.is_file()
     }
@@ -151,7 +154,12 @@ def test_clean_candidate_build_records_all_stages_and_archives(tmp_path, monkeyp
             if "cat" in args and args[-1] == "/build/uv-modules.txt":
                 return "uv v0.14.0\nrsa v0.10.0"
             if "sha256sum" in args:
-                return host_hash + "  " + args[-1]
+                digest = (
+                    builder.POLICY_LOOKUP_SHA256
+                    if args[-1] == builder.POLICY_LOOKUP_RUNTIME
+                    else host_hash
+                )
+                return digest + "  " + args[-1]
             if builder.NODE_LIBC_PROBE in args:
                 return "musl"
             return (
@@ -293,3 +301,12 @@ def test_uv_inventory_rejects_missing_or_unlocked_rsa(tmp_path: Path) -> None:
     inventory.write_text("uv v0.14.0\nrsa v0.9.10\n")
     with pytest.raises(BuildError):
         check_uv_inventory(root, evidence)
+
+
+def test_installed_r002_password_policy_identity_is_enforced() -> None:
+    from martial_arts_tracker.password_policy import ARTIFACT_SHA256
+    from scripts.build_candidate import verify_password_policy_digest
+
+    verify_password_policy_digest(ARTIFACT_SHA256)
+    with pytest.raises(BuildError, match="password policy"):
+        verify_password_policy_digest("0" * 64)

@@ -8,3 +8,22 @@ body { margin: 0; }
 main { max-width: 48rem; margin: 4rem auto; padding: 2rem; }
 h1 { line-height: 1.25; }
 [role="alert"] { font-weight: 600; }
+
+.account-form {
+  display: grid;
+  gap: 0.8rem;
+  margin-block: 1rem;
+  max-inline-size: 28rem;
+}
+
+.account-form label {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.account-form input,
+.account-form button,
+main button {
+  font: inherit;
+  padding: 0.45rem 0.65rem;
+}

@@ -83,6 +83,21 @@ decisions. Record material architectural decisions and tradeoffs in the
 [domain model](domain-model.md) and [threat model](security/threat-model.md) for
 the evolving data and access boundaries.
 
+### R002 local authentication boundary
+
+R002 adds one student slot and one instructor slot behind the existing trusted
+LAN HTTPS and private mTLS boundaries. The application uses an authenticated
+SQLite account manifest and a separate app-only integrity key alongside the
+existing encrypted volume. A single process holds the session registry and
+reauthorizes against the account state. Server-local operator commands handle
+provisioning, credential reset, activation and recovery. The host security
+reviewer reads restricted journal events outside the application container.
+R003 owns production style and assignment data.
+
+The [accepted decision](adr/019-r002-local-account-and-session-security.md)
+describes the controls and remaining scope. [R002 validation](../specs/002-local-accounts-authorization/validation.md)
+tracks source and isolated candidate evidence.
+
 ### Foundational ADRs and R001 refinement
 
 ADR-001 through ADR-005 carry Approved status metadata. Their own remaining-work

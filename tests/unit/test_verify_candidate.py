@@ -257,3 +257,14 @@ def test_scanner_binary_inventory_requires_each_exact_graph(tmp_path) -> None:
     results[0]["Packages"][0]["Version"] = "v1.24.11"
     with pytest.raises(GateError, match="linked module graph differs"):
         verifier.scanner_binary_findings(scan, tmp_path)
+
+
+def test_r002_review_scopes_are_required() -> None:
+    from scripts.verify_candidate import MANUAL_SCOPES
+
+    assert {
+        "auth-lifecycle",
+        "authorization-policy",
+        "account-storage",
+        "security-events",
+    } <= MANUAL_SCOPES

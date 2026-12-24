@@ -14,11 +14,18 @@ services:
     tmpfs:
       - /tmp:size=8m,mode=0700,uid=10001,gid=10001
     environment:
+      R002_ACCOUNT_KEY_FILE: /run/r002-account-key
       R001_DATA_DIR: /var/lib/martial-arts-tracker
       R001_TLS_DIR: /run/r001-tls
       R001_INSTALLATION_ID: ${R001_INSTALLATION_ID:?installation ID required}
       R001_PROXY_PEER: ${R001_PROXY_PEER:?approved proxy peer required}
     volumes:
+      - type: bind
+        source: ${R002_ACCOUNT_KEY_FILE:?approved account key required}
+        target: /run/r002-account-key
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${R001_APP_DIR:?app data path required}
         target: /var/lib/martial-arts-tracker

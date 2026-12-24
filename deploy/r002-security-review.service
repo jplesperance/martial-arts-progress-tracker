@@ -1,0 +1,17 @@
+[Unit]
+Description=Review local R002 security events
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/r002/review_security_events.py review
+StateDirectory=r002-security-review
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX
+TimeoutStartSec=65

@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
+from martial_arts_tracker.auth_http import register_auth_routes
 from martial_arts_tracker.config import APPLICATION, Config
 from martial_arts_tracker.db import StorageError, validate_store
 from martial_arts_tracker.diagnostics import Event, emit
@@ -98,6 +99,7 @@ def create_app(config: Config, assets: Path) -> FastAPI:
         redoc_url=None,
     )
     app.add_middleware(HttpBoundary, config=config)
+    register_auth_routes(app, config)
     allowed_assets = _asset_manifest(assets)
 
     @app.exception_handler(HTTPException)

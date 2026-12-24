@@ -166,3 +166,41 @@ Do not run bare Compose start or bypass the guard. After reboot the operator
 must locally unlock and mount the expected volume before guarded start. Local maintenance, replacement and protected recovery behavior passed exact final isolated G03 packaged checks. Rerun required acceptance against each affected integration or release candidate.
 All actual packaged ingress, mTLS, protected storage, reboot and Firefox tests
 remain required by the [validation guide](../specs/001-secure-application-foundation/quickstart.md).
+
+## R002 account key and host security review
+
+Add `R002_ACCOUNT_KEY_FILE` to the protected operator profile. Its absolute
+path must be under an operator-owned mode-0700 parent outside the encrypted
+application volume. Stop the application before running the guarded
+`account-key-init` operation on a fresh installation or validated R001 source.
+The guard creates one mode-0400 file owned by service UID 10001 and refuses to
+replace an existing key. Take a separately protected copy through the authorized
+operator procedure. The application receives the key in a read-only file mount
+under `/run`. Keep key bytes out of profiles, command arguments, logs and support
+records.
+
+For a missing or damaged key, keep the service stopped. Use the privileged
+operator context with a root-owned profile, key parent and recovery copy. Run
+`deploy/guarded-compose --env-file /absolute/protected/test-profile.env --project-name r001-verify account-key-restore /absolute/trusted/key-copy`.
+The guard verifies the trusted copy against the current installation and manifest
+before and after atomic publication.
+The [key recovery contract](../specs/002-local-accounts-authorization/contracts/operations.md#account-integrity-key-recovery)
+defines the validation and failure conditions. Use the guard's exclusive
+maintenance boundary for verification and publication. If provenance or state
+cannot be verified, leave the service stopped and preserve the protected store.
+
+On the authorized guest, the operator may install the repository's
+`scripts/review_security_events.py` as root-owned
+`/usr/local/libexec/r002/review_security_events.py`, and install the two
+`deploy/r002-security-review.*` units under `/etc/systemd/system`. After
+validating the units, use `systemctl daemon-reload` and
+`systemctl enable --now r002-security-review.timer`. Run account administration
+through the privileged operator guard so its result events have verified host
+journal attribution. View bounded alert state with
+`sudo /usr/bin/python3 -I /usr/local/libexec/r002/review_security_events.py status`.
+A stale status requires checking the timer and protected journal before
+relying on recent detection. Keep an affected service stopped during an
+integrity incident and review the restricted evidence before recovery.
+Application records must come from the root Docker service with the expected
+container tag. The monitor verifies its exact journal checkpoint and alerts
+when the saved record is no longer available.

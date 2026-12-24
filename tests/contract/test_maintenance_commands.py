@@ -7,6 +7,7 @@ from martial_arts_tracker.__main__ import main
 def test_migrate_current_head(app_config, monkeypatch) -> None:
     for key, value in {
         "R001_DATA_DIR": str(app_config.data_dir),
+        "R002_ACCOUNT_KEY_FILE": str(app_config.key_file),
         "R001_INSTALLATION_ID": app_config.installation_id,
         "R001_PROXY_PEER": app_config.proxy_peer,
         "R001_BUILD_VERSION": app_config.version,

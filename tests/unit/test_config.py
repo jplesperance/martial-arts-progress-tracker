@@ -10,6 +10,7 @@ IDENTITY = "cdbd829b-2578-4fe4-8d30-1b3d26cb984b"
 def profile(directory: Path) -> dict[str, str]:
     return {
         "R001_DATA_DIR": str(directory),
+        "R002_ACCOUNT_KEY_FILE": str(directory / "test-key"),
         "R001_INSTALLATION_ID": IDENTITY,
         "R001_PROXY_PEER": "172.31.80.2",
         "R001_BUILD_VERSION": "0.1.0-test",
