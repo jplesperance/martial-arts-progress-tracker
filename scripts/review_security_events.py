@@ -84,6 +84,14 @@ def detect(lines: list[str], *, unavailable_cursor: bool = False) -> MonitorStat
         if (
             event.get("SYSLOG_IDENTIFIER") == "r002-operator"
             and event.get("_UID") == "0"
+            and code == "integrity_failed"
+            and fields.get("operation") in ("key_check", "account_check")
+            and fields.get("outcome") == "failure"
+        ):
+            flags.add("account-integrity")
+        if (
+            event.get("SYSLOG_IDENTIFIER") == "r002-operator"
+            and event.get("_UID") == "0"
             and code == "operator_account_result"
             and fields.get("outcome") == "success"
             and isinstance(operation := fields.get("operation"), str)

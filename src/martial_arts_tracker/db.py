@@ -71,6 +71,10 @@ class StorageError(RuntimeError):
     """The configured storage cannot be used safely."""
 
 
+class AccountIntegrityError(StorageError):
+    """The account manifest or its binding to the protected key is invalid."""
+
+
 class ConflictError(StorageError):
     """A storage or maintenance operation conflicts with existing state."""
 
@@ -113,7 +117,7 @@ def open_existing(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
 
 def _validate_schema(conn: sqlite3.Connection, identity: str, *, revision: str = REVISION) -> None:
     if conn.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-        raise StorageError("database integrity failure")
+        raise AccountIntegrityError("database integrity failure")
     columns = conn.execute("PRAGMA table_info(installation)").fetchall()
     expected = [
         ("singleton_id", "INTEGER", 1),
@@ -151,6 +155,8 @@ def _validate_schema(conn: sqlite3.Connection, identity: str, *, revision: str =
         "SELECT type, name FROM sqlite_schema "
         "WHERE name NOT GLOB 'sqlite_*' AND (type != 'index' OR coalesce(sql, '') != '') LIMIT 16"
     ).fetchall()
+    if revision == REVISION and ("table", "account_state") not in inventory:
+        raise AccountIntegrityError("account state table is missing")
     if set(inventory) != {("table", name) for name in expected_tables}:
         raise StorageError("unexpected schema objects")
     if revision == REVISION:
@@ -177,7 +183,7 @@ def _validate_account_schema(conn: sqlite3.Connection) -> None:
         ("mac", "BLOB", 1, 0),
     ]
     if [(row[1], row[2], row[3], row[5]) for row in columns] != expected:
-        raise StorageError("invalid account schema")
+        raise AccountIntegrityError("invalid account schema")
     ddl = conn.execute(
         "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'account_state'"
     ).fetchone()
@@ -191,7 +197,7 @@ def _validate_account_schema(conn: sqlite3.Connection) -> None:
             "CHECK(LENGTH(MAC)=32)",
         )
     ):
-        raise StorageError("invalid account constraints")
+        raise AccountIntegrityError("invalid account constraints")
 
 
 def read_manifest(conn: sqlite3.Connection, config: Config) -> Manifest:
@@ -203,9 +209,11 @@ def read_manifest(conn: sqlite3.Connection, config: Config) -> Manifest:
             "THEN mac END FROM account_state LIMIT 2"
         ).fetchall()
         if len(rows) != 1 or rows[0][:2] != (1, 1):
-            raise StorageError("unexpected account state row")
+            raise AccountIntegrityError("unexpected account state row")
         return decode_manifest(rows[0][2], rows[0][3], config.installation_id, config.account_key())
-    except (AccountStateError, ConfigError, sqlite3.Error) as exc:
+    except (AccountStateError, ConfigError) as exc:
+        raise AccountIntegrityError("account state unavailable") from exc
+    except sqlite3.Error as exc:
         raise StorageError("account state unavailable") from exc
 
 
@@ -379,11 +387,13 @@ def migrate(config: Config) -> Path:
                     starting_revision = FOUNDATION_REVISION
                 elif revision_rows == [(REVISION,)]:
                     starting_revision = REVISION
-                    read_manifest(source, config)
                 else:
                     raise StorageError("incompatible database revision")
                 _validate_schema(source, config.installation_id, revision=starting_revision)
-                config.account_key()
+                if starting_revision == REVISION:
+                    read_manifest(source, config)
+                else:
+                    config.account_key()
                 fd, name = tempfile.mkstemp(prefix=".pre-migrate-", dir=config.data_dir)
                 os.close(fd)
                 recovery = Path(name)

@@ -1,3 +1,4 @@
+import json
 import subprocess
 from pathlib import Path
 
@@ -90,3 +91,26 @@ operate_guarded_service /bin/false
         "run --rm --no-deps --pull never app migrate --recover .pre-migrate-fixture",
     ]
     assert result.stderr.strip() == "ps --status running -q app"
+
+
+def test_guard_reports_invalid_key_without_disclosing_path() -> None:
+    script = """
+source deploy/guarded-compose
+logger() {
+    [[ $1 == -t && $2 == r002-operator && $3 == -- ]] || return 1
+    printf '%s\n' "$4"
+}
+reject_key 'invalid account key path'
+"""
+    result = subprocess.run(["/bin/bash", "-c", script], capture_output=True, text=True)  # noqa: S603
+    assert result.returncode == 2
+    event = json.loads(result.stdout)
+    assert event.pop("timestamp").endswith("Z")
+    assert event == {
+        "severity": "error",
+        "event_code": "integrity_failed",
+        "operation": "key_check",
+        "outcome": "failure",
+        "actor_attribution": "local_operator",
+        "target_attribution": "storage",
+    }

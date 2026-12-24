@@ -16,6 +16,7 @@ from martial_arts_tracker.accounts import Role
 from martial_arts_tracker.app import ReadyStatus, create_app
 from martial_arts_tracker.config import APPLICATION, AUTHORITY, Config, ConfigError
 from martial_arts_tracker.db import (
+    AccountIntegrityError,
     ConflictError,
     StorageError,
     initialize,
@@ -146,6 +147,10 @@ def _account_command(args: list[str]) -> int:
         return 3
     except (ConfigError, ValueError):
         return 2
+    except AccountIntegrityError:
+        emit(Event.INTEGRITY_FAILED, operator=True)
+        # The guard translates this private result to public exit 1 after host logging.
+        return 4 if os.environ.get("R002_GUARD_RESULT") == "1" else 1
     except (StorageError, OSError):
         return 1
 
@@ -187,7 +192,9 @@ def main(args: list[str] | None = None) -> int:
         )
         emit(event, operator=True)
         return 3
-    except (StorageError, OSError, ValueError):
+    except (StorageError, OSError, ValueError) as exc:
+        if isinstance(exc, AccountIntegrityError):
+            emit(Event.INTEGRITY_FAILED, operator=True)
         if operation == "migrate":
             emit(Event.MIGRATE_FAILED, operator=True)
         else:

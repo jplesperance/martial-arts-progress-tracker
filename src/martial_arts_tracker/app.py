@@ -12,7 +12,7 @@ from starlette.exceptions import HTTPException
 
 from martial_arts_tracker.auth_http import register_auth_routes
 from martial_arts_tracker.config import APPLICATION, Config
-from martial_arts_tracker.db import StorageError, validate_store
+from martial_arts_tracker.db import AccountIntegrityError, StorageError, validate_store
 from martial_arts_tracker.diagnostics import Event, emit
 from martial_arts_tracker.security import ErrorCode, HttpBoundary, error_response
 
@@ -133,7 +133,9 @@ def create_app(config: Config, assets: Path) -> FastAPI:
     def status(request: Request) -> ReadyStatus | Response:
         try:
             validate_store(config)
-        except StorageError:
+        except StorageError as exc:
+            if isinstance(exc, AccountIntegrityError):
+                emit(Event.INTEGRITY_FAILED)
             emit(Event.STORAGE_UNAVAILABLE)
             return error_response(request.scope, 503, "unavailable")
         return ReadyStatus(application=APPLICATION, version=config.version, status="ready")
@@ -143,7 +145,9 @@ def create_app(config: Config, assets: Path) -> FastAPI:
         try:
             validate_store(config)
             data = _read_asset(assets / "index.html", assets)
-        except (StorageError, OSError):
+        except (StorageError, OSError) as exc:
+            if isinstance(exc, AccountIntegrityError):
+                emit(Event.INTEGRITY_FAILED)
             emit(Event.STORAGE_UNAVAILABLE)
             return _content_response(
                 request,

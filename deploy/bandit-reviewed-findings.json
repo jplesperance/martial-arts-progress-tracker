@@ -1,6 +1,6 @@
 {
   "bandit_version": "1.9.4",
-  "approval": "R002 V019 and V020, maintainer approval of the 12 exact independently reviewed findings in raw report f69deb3fb7dd3268903e534d974c02ee5f1aa4aee8d70118ad3d0f33e4d205a9",
+  "approval": "R002 V024 and V025. Maintainer approved 12 independently reviewed findings in raw report 28234d04b738fc84b78f4eb09e453ed023d7cbe682e8a3a59575005411a090e3",
   "source_sha256": {
     "Dockerfile":
       "21f7fd22a5f24e67eb495db0476cfd70ae984bfbd890283559f5c09288b713b8",
@@ -9,7 +9,7 @@
     "deploy/Caddyfile":
       "822afd863a8039ed5a3b1093901d64dd91ff6f58c4ef236885304f549fdfa442",
     "deploy/guarded-compose":
-      "f5ab45fb55c649d526be91e8e6447d11831816f089564f63da43195feb4a49ff",
+      "36ae6d6715d4d4112826703d2da93aacf7f9bb12cd01753e68767954a9fc65f7",
     "deploy/r002-security-review.service":
       "5c9c6a7c9bf54a09cc05dea139d390103ad992e3b8cb6cfe70c1afeadae79f04",
     "deploy/r002-security-review.timer":
@@ -23,21 +23,23 @@
     "scripts/restore_account_key.py":
       "73ae3d9572034e26d9e50433025067ff2d5b628158fae233189bc7e30d42bd7a",
     "scripts/review_security_events.py":
-      "6071b1bdb8edb6bf2d2330fe4b6bed20f72fde5e7bad36e595193abce5ff3a9c",
+      "f7e15f52066f202035306e93293bad9885019ec074833d928ce31f6727ae1fef",
     "scripts/verify_candidate.py":
       "6fb564d6be3f89914559a78988af9fd6c9610ba4338e13e0ae62058f20ae866f",
     "src/martial_arts_tracker/__main__.py":
-      "b54aee9c387e244126ffc867787670ab7b569bf33cffe019cc90b7a5faabd626",
+      "d8a0bdb3439a965bef93d846141c27ae2dcbbe71e6f63b4a97f3b9464d6c019c",
     "src/martial_arts_tracker/auth_http.py":
       "98afe00264f469105648b97afef8efc9f20063b191d714a0f594c817cb7ba7d4",
     "src/martial_arts_tracker/config.py":
       "35887ca62f7dea01f5e9315c9d549033a8c74b26a7b481492f413f42ea1acf3c",
     "src/martial_arts_tracker/db.py":
-      "42ab141d60128db944e9b184761a5397558ad1750f6fe41f922f2df2e6e75faf",
+      "2a882550b5a63f55a5ce7a8d9f5fcdcc42c1130ce52e9d1e3afb882521cfd508",
     "src/martial_arts_tracker/protected_files.py":
       "3ce9ec96ee07995e5313b137034f9f9a85b9d5923e795cee798c92ef83212a93",
     "src/martial_arts_tracker/security.py":
-      "f55c1168cfc105840457c78502df71725fabd7eb0686d799041c5a9103513c70"
+      "f55c1168cfc105840457c78502df71725fabd7eb0686d799041c5a9103513c70",
+    "src/martial_arts_tracker/app.py":
+      "df7424901f5c75aebc8a00f8ae7812a464ef68f20590c5f9163f0f7125bd3bbb"
   },
   "findings": [
     {
@@ -143,16 +145,8 @@
     {
       "test_id": "B603",
       "filename": "scripts/review_security_events.py",
-      "line_number": 174,
+      "line_number": 182,
       "line_range": [
-        174,
-        175,
-        176,
-        177,
-        178,
-        179,
-        180,
-        181,
         182,
         183,
         184,
@@ -168,13 +162,21 @@
         194,
         195,
         196,
-        197
+        197,
+        198,
+        199,
+        200,
+        201,
+        202,
+        203,
+        204,
+        205
       ],
       "col_offset": 11,
       "end_col_offset": 5,
       "issue_severity": "LOW",
       "issue_confidence": "HIGH",
-      "code": "173     )\n174     return subprocess.run(  # noqa: S603 - fixed local reader, protected cursor is validated\n175         [\n176             \"/usr/bin/journalctl\",\n177             \"--no-pager\",\n178             \"--quiet\",\n179             \"--output=json\",\n180             \"--output-fields=MESSAGE,_UID,_COMM,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER,CONTAINER_TAG\",\n181             *selection,\n182             \"CONTAINER_TAG=r001-app\",\n183             \"_SYSTEMD_UNIT=docker.service\",\n184             \"_UID=0\",\n185             \"+\",\n186             \"SYSLOG_IDENTIFIER=r002-operator\",\n187             \"_UID=0\",\n188             \"+\",\n189             \"_COMM=systemd-journal\",\n190             \"_UID=0\",\n191         ],\n192         text=True,\n193         errors=\"replace\",\n194         capture_output=True,\n195         timeout=30,\n196         check=False,\n197     )\n198 \n"
+      "code": "181     )\n182     return subprocess.run(  # noqa: S603 - fixed local reader, protected cursor is validated\n183         [\n184             \"/usr/bin/journalctl\",\n185             \"--no-pager\",\n186             \"--quiet\",\n187             \"--output=json\",\n188             \"--output-fields=MESSAGE,_UID,_COMM,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER,CONTAINER_TAG\",\n189             *selection,\n190             \"CONTAINER_TAG=r001-app\",\n191             \"_SYSTEMD_UNIT=docker.service\",\n192             \"_UID=0\",\n193             \"+\",\n194             \"SYSLOG_IDENTIFIER=r002-operator\",\n195             \"_UID=0\",\n196             \"+\",\n197             \"_COMM=systemd-journal\",\n198             \"_UID=0\",\n199         ],\n200         text=True,\n201         errors=\"replace\",\n202         capture_output=True,\n203         timeout=30,\n204         check=False,\n205     )\n206 \n"
     },
     {
       "test_id": "B404",
@@ -211,15 +213,15 @@
     {
       "test_id": "B104",
       "filename": "src/martial_arts_tracker/__main__.py",
-      "line_number": 83,
+      "line_number": 84,
       "line_range": [
-        83
+        84
       ],
       "col_offset": 17,
       "end_col_offset": 26,
       "issue_severity": "MEDIUM",
       "issue_confidence": "MEDIUM",
-      "code": "82             app,\n83             host=\"0.0.0.0\",  # noqa: S104 - private mutually authenticated container listener\n84             port=PORT,\n"
+      "code": "83             app,\n84             host=\"0.0.0.0\",  # noqa: S104 - private mutually authenticated container listener\n85             port=PORT,\n"
     },
     {
       "test_id": "B105",

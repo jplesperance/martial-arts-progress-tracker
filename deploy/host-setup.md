@@ -204,3 +204,6 @@ integrity incident and review the restricted evidence before recovery.
 Application records must come from the root Docker service with the expected
 container tag. The monitor verifies its exact journal checkpoint and alerts
 when the saved record is no longer available.
+A rejected account manifest or failed key check produces an integrity alert even
+when startup fails. The guard also records an integrity failure from a live
+account command in the host journal before returning the public failure code.

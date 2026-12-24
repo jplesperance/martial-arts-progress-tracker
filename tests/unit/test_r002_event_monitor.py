@@ -135,3 +135,20 @@ def test_saved_cursor_is_not_reprocessed_when_there_are_no_new_events(
     assert monitor.main() == 0
     current = monitor.load(path)
     assert current.journal_cursor == prior and not current.flags
+
+
+def test_only_trusted_operator_key_failure_triggers_integrity_alert() -> None:
+    event = {
+        "SYSLOG_IDENTIFIER": "r002-operator",
+        "_UID": "0",
+        "MESSAGE": json.dumps(
+            {"event_code": "integrity_failed", "operation": "key_check", "outcome": "failure"}
+        ),
+    }
+    assert detect([json.dumps(event)]).flags == {"account-integrity"}
+    event["MESSAGE"] = json.dumps(
+        {"event_code": "integrity_failed", "operation": "account_check", "outcome": "failure"}
+    )
+    assert detect([json.dumps(event)]).flags == {"account-integrity"}
+    assert not detect([json.dumps({**event, "_UID": "1000"})]).flags
+    assert not detect([json.dumps({**event, "MESSAGE": '{"event_code":"integrity_failed"}'})]).flags

@@ -25,3 +25,20 @@ def test_cli_accounts_use_hidden_prompt_and_fixed_results(app_config: Config, mo
     values = iter(["First synthetic credential", "Different synthetic credential"])
     monkeypatch.setattr(cli.getpass, "getpass", lambda _: next(values))
     assert cli.main(["account", "reset-password", "student"]) == 2
+
+
+def test_guarded_operator_reports_integrity_failure_without_changing_public_exit(
+    app_config, monkeypatch
+):
+    from martial_arts_tracker.db import AccountIntegrityError
+
+    def invalid(*args, **kwargs):
+        raise AccountIntegrityError("invalid manifest")
+
+    monkeypatch.setattr(Config, "from_environment", lambda: app_config)
+    monkeypatch.setattr(cli, "admin_account", invalid)
+    monkeypatch.delenv("R002_GUARD_RESULT", raising=False)
+    args = ["account", "disable", "student"]
+    assert cli.main(args) == 1
+    monkeypatch.setenv("R002_GUARD_RESULT", "1")
+    assert cli.main(args) == 4

@@ -1,0 +1,7 @@
+# R002 integrity alert correction
+
+Active candidate branch `feature/002-local-accounts-authorization-candidate` at `86e6b03366236aaf2d59425c752ed7ccaf75cf92`, base R001 `5c17fcbb753c435015ae419074b9fe6d193bbfc6`. The original feature branch stays at `5a2801a`. See R002 validation V022–V024 for exact approval, audit and acceptance evidence.
+
+The isolated guest failed to alert on a tampered manifest before startup. The local correction and regression tests are uncommitted. The exact current Bandit report at `/tmp/r002-alert-verified.json` requires renewed approval and a source-bound manifest. The guest test services and timer are stopped, the encrypted disposable volume locked, synthetic fixtures removed, original R001 checksum verified and WAN restored. Keep the prior restricted audit records and guest test logs.
+
+If authorized, freeze the corrected revision and repeat the exact scans, two clean builds, candidate-bound audits, review and acceptance. The standard Git checkout needs mode-0644 source files inside a private parent. Include the locked host frontend install before audit. Reuse only the dedicated guest profile, clean disposable fixture paths and non-echo protected terminal workflow. Preserve the current approval scope, review the updated candidate independently and verify the structured integrity alarm before G03. T043–T047 remain open. No integration or release authorized.
