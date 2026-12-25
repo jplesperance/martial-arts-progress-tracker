@@ -62,3 +62,15 @@ run/attempt and artifact naming scheme until the actual repository and run exist
 The static check records raw Bandit findings and actual exit status, validates complete scan inventory and exact previously reviewed finding identities plus source/control hashes, then seals the raw report as `r001-static-<source-sha>-<run-id>-<attempt>`. New, altered, missing or skipped findings fail. Candidate archives are uploaded only after successful audit collection. Static reports, including reports from failed static checks, are retained as encrypted artifacts when sealing succeeds. Only ciphertext is public. Review raw evidence in the isolated guest.
 
 The G04 hosted Ubuntu Noble job provisions Docker Engine/CLI 29.10.2, containerd 2.4.3, Buildx 0.39.1 and Compose 5.8.1 from the independently signature-verified publisher package index and exact hashes in `deploy/ci-docker.sha256`. The disposable hosted runner stops the old Docker service and socket before installation, restarts containerd before Docker, and records a failure with one bounded daemon-start retry. Exact installed package and daemon versions remain required; persistent failure blocks the job. Prune only the disposable hosted job bootstrap builder cache after extracting exact verified uv. Record GnuPG and host tool versions and actual capacity. The new security-critical `scripts/check_bandit.py` coverage floor is 90%. Public evidence transport accepts only unique regular-file/directory archive entries with relative non-traversing paths. Failed static reports, when present, are retained only as sealed ciphertext and retain the actual failed job outcome. The secret-bearing verification job requires a same-repository PR or approved release dispatch. Merge-group evidence release awaits a reviewed trusted queue policy; this personal repository uses strict up-to-date PR checks.
+
+
+## R002 candidate scope
+
+The active CI contract is the full R002 OpenAPI at
+`specs/002-local-accounts-authorization/contracts/openapi.yaml`. Local contract
+tests separately compare the preserved R001 status operation. Candidate
+verification requires the pinned installed password lookup digest and
+candidate-bound `auth-lifecycle`, `authorization-policy`, `account-storage`,
+and `security-events` reviews in addition to the established scope. Both CI and
+the release workflow use the same exact candidate and protected aggregate
+verification. R001 gate records remain historical evidence for R001.

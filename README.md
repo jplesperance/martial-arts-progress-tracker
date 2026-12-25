@@ -35,3 +35,20 @@ Run authoring-environment tests with `uv run --no-sync pytest -m 'not e2e'` and 
 checks with `pnpm --dir frontend run test:coverage`. Packaged acceptance requires the
 authorized isolated reference environment; G03 passed against the exact isolated candidate. G04 integration and G05 release remain pending. See the
 [validation record](specs/001-secure-application-foundation/validation.md).
+
+### R002 local accounts
+
+The R002 application uses one student and one instructor account. An
+authorized operator provisions each with the guarded server-local
+`account create ROLE USERNAME` command and a hidden terminal prompt. Use
+`account reset-password ROLE`, `account disable ROLE`, or `account enable ROLE`
+for operator lifecycle management. In the browser, sign in over the trusted
+HTTPS connection, change your own password, or sign out. Sessions expire after
+two hours of inactivity or 24 hours from sign-in. Restarting the application
+requires a fresh sign-in.
+
+For an R001 installation, provision the separate integrity key and use the
+guarded migration procedure before starting R002. See the
+[R002 operator contract](specs/002-local-accounts-authorization/contracts/operations.md)
+and [host setup](deploy/host-setup.md). Use the R002 validation record for current
+candidate and release status.

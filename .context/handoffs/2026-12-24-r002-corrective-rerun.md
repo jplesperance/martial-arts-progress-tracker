@@ -1,0 +1,5 @@
+# R002 corrective rerun
+
+Branch `feature/002-local-accounts-authorization-candidate`, local commit `a9e3b3c6f5c51671c214ce46a81ab292004e9e35`, integrated R001 base `5c17fcbb753c435015ae419074b9fe6d193bbfc6`. The original feature branch remains at `5a2801a`. See validation V026 for the actual guest evidence, two audit hashes and remaining decisions. The corrected startup and migration alert passed a real Docker journal probe. The guarded fixture, recovery and tamper-alert rerun are recorded in V027. The guest disposable volume is locked and 6.0 GiB is available.
+
+The local session contention correction and its tests are separate from the frozen build. Await the maintainer decision on that change. For a new revision, refresh reviewed source binding, collect fresh evidence and confirm sufficient disk capacity before building. Both scoped approvals were verified for this revision. Remaining coverage includes suppression, stale monitoring and interruption checks. The known session false alert prevents final sign-off. Recheck vendor and advisory data at each required gate. No push, merge or release authorized.

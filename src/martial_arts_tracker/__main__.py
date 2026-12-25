@@ -1,27 +1,32 @@
 """Local, explicitly configured operator entry point."""
 
+import getpass
 import http.client
 import os
 import re
 import ssl
 import stat
 import sys
+import warnings
 from pathlib import Path
 
 import uvicorn
 
+from martial_arts_tracker.accounts import Role
 from martial_arts_tracker.app import ReadyStatus, create_app
 from martial_arts_tracker.config import APPLICATION, AUTHORITY, Config, ConfigError
 from martial_arts_tracker.db import (
+    AccountIntegrityError,
     ConflictError,
     StorageError,
     initialize,
-    maintenance_lock,
     migrate,
     restore_recovery,
+    serve_lock,
     validate_store,
 )
 from martial_arts_tracker.diagnostics import Event, emit
+from martial_arts_tracker.operator_accounts import admin_account
 
 PORT = 8000
 
@@ -95,8 +100,65 @@ def serve(config: Config) -> int:
     return 0 if server.started else 1
 
 
+def _prompt() -> str:
+    if not sys.stdin.isatty():
+        raise ValueError("interactive terminal required")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            password = getpass.getpass("New password: ")
+            confirmation = getpass.getpass("Confirm password: ")
+        except (getpass.GetPassWarning, EOFError, KeyboardInterrupt) as exc:
+            raise ValueError("safe terminal input unavailable") from exc
+    if password != confirmation:
+        raise ValueError("password confirmation differs")
+    return password
+
+
+def _account_command(args: list[str]) -> int:
+    if len(args) not in {3, 4}:
+        return 2
+    action = args[1]
+    events = {
+        "create": Event.ACCOUNT_CREATED,
+        "reset-password": Event.ACCOUNT_RESET,
+        "disable": Event.ACCOUNT_DISABLED,
+        "enable": Event.ACCOUNT_ENABLED,
+        "reconcile": Event.ACCOUNT_RECONCILED,
+    }
+    if action not in events or len(args) != (4 if action in {"create", "reconcile"} else 3):
+        return 2
+    if action == "reconcile" and args[3] not in {"active", "disabled"}:
+        return 2
+    try:
+        role = Role(args[2])
+        config = Config.from_environment()
+        admin_account(
+            config,
+            action,
+            role,
+            username=args[3] if action == "create" else None,
+            activate=(args[3] == "active") if action == "reconcile" else None,
+            prompt=_prompt,
+        )
+        emit(events[action], operator=True, target_role=role.value)
+        return 0
+    except ConflictError:
+        return 3
+    except (ConfigError, ValueError):
+        return 2
+    except AccountIntegrityError:
+        emit(Event.INTEGRITY_FAILED, operator=True)
+        # The guard translates this private result to public exit 1 after host logging.
+        return 4 if os.environ.get("R002_GUARD_RESULT") == "1" else 1
+    except (StorageError, OSError):
+        return 1
+
+
 def main(args: list[str] | None = None) -> int:
     args = sys.argv[1:] if args is None else args
+    if args and args[0] == "account":
+        return _account_command(args)
     recovery = (
         len(args) == 3
         and args[:2] == ["migrate", "--recover"]
@@ -109,7 +171,7 @@ def main(args: list[str] | None = None) -> int:
     try:
         config = Config.from_environment()
         if operation == "serve":
-            with maintenance_lock(config.data_dir):
+            with serve_lock(config.data_dir):
                 return serve(config)
         if operation == "check":
             return check(config)
@@ -130,7 +192,9 @@ def main(args: list[str] | None = None) -> int:
         )
         emit(event, operator=True)
         return 3
-    except (StorageError, OSError, ValueError):
+    except (StorageError, OSError, ValueError) as exc:
+        if isinstance(exc, AccountIntegrityError):
+            emit(Event.INTEGRITY_FAILED, operator=True)
         if operation == "migrate":
             emit(Event.MIGRATE_FAILED, operator=True)
         else:

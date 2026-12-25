@@ -4,6 +4,7 @@ import hashlib
 import importlib.metadata
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -425,7 +426,13 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
     evidence = tmp_path / "candidate"
     evidence.mkdir()
     reports = {}
+    corpus = root / verifier.POLICY_LOOKUP_SOURCE
+    corpus.parent.mkdir(parents=True, exist_ok=True)
+    corpus.write_bytes(Path(verifier.POLICY_LOOKUP_SOURCE).read_bytes())
+    inputs[verifier.POLICY_LOOKUP_SOURCE] = verifier.POLICY_LOOKUP_SHA256
+    monkeypatch.setattr(verifier, "container_digest", lambda *args: verifier.POLICY_LOOKUP_SHA256)
     for name in (
+        "password-policy.sha256",
         "frontend-build-build.json",
         "python-build-build.json",
         "runtime-build.json",
@@ -447,6 +454,7 @@ def test_candidate_identity_validates_frozen_input_and_report_hashes(tmp_path, m
         file = evidence / name
         file.write_text(
             {
+                "password-policy.sha256": verifier.POLICY_LOOKUP_SHA256 + "\n",
                 "uv-modules.txt": "uv v0.14.0\nrsa v0.10.0\n",
                 "proxy-modules.txt": "root\ngithub.com/caddyserver/caddy/v2 v2.11.9\n",
                 "proxy-binary-modules.txt": "/usr/local/bin/caddy: go1.27.5\n\tdep\tgithub.com/caddyserver/caddy/v2\tv2.11.9\th1:fixture\n",

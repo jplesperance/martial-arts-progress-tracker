@@ -108,6 +108,7 @@ COPY --from=frontend-build /build/dist /app/frontend/dist
 COPY src/ /app/src/
 COPY migrations/ /app/migrations/
 COPY alembic.ini /app/alembic.ini
+COPY deploy/password-policy/lookup.sha256 deploy/password-policy/LICENSE deploy/password-policy/README.md /app/deploy/password-policy/
 USER 10001:10001
 HEALTHCHECK --interval=10s --timeout=5s --retries=4 --start-period=5s CMD ["python", "-m", "martial_arts_tracker", "check"]
 ENTRYPOINT ["python", "-m", "martial_arts_tracker"]

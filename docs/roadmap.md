@@ -24,7 +24,7 @@ R001 is Integrated at `862aba19f0489071a06f84890d889cae32890efb` on protected `m
 | ID | Feature | Priority | Dependencies | Status | Spec Directory | Integration Revision |
 | --- | --- | --- | --- | --- | --- | --- |
 | R001 | Secure application foundation | P0 | — | Integrated | [specs/001-secure-application-foundation](../specs/001-secure-application-foundation/spec.md) | `862aba19f0489071a06f84890d889cae32890efb` |
-| R002 | Local accounts and authorization foundation | P0 | R001 | Approved | — | — |
+| R002 | Local accounts and authorization foundation | P0 | R001 | Implementing | [specs/002-local-accounts-authorization](../specs/002-local-accounts-authorization/spec.md) | — |
 | R003 | Style curricula and membership | P0 | R002 | Approved | — | — |
 | R004 | Configurable progression standards and revisions | P0 | R003 | Approved | — | — |
 | R005 | Reusable templates and weekly practice planning | P0 | R003 | Approved | — | — |
@@ -112,7 +112,7 @@ scope and acceptance outcomes rather than implementation tasks.
 - **Threats to address.** TH-001, TH-002, TH-003, TH-004, TH-005, TH-006, TH-013, TH-024, TH-025, TH-027 in the applicable feature scope.
 - **Acceptance outcomes.** Provision and sign in with separate student/instructor accounts from the home-network test client while external internet is unavailable. Invalid credentials and a student attempting an instructor-only protected operation are denied. Logout/expiry invalidates the session.
 - **Open decisions and coordination.** OQ-03; TM-D01/02/07. Set provisioning/reset, session and credential policy, access matrix and protected security-event scope. Reassess the R001-only [ASVS V11.3.3 and V16.4.3 dispositions](../specs/001-secure-application-foundation/validation.md#approved-r001-asvs-target-gap-dispositions) at R002 G02 before account data or authenticated activity, including authenticated-storage feasibility and logging separation/detection/escalation. Style object tests are added when those resources exist.
-- **Spec directory and evidence.** Pending feature selection, specification and execution.
+- **Spec directory and evidence.** [Approved R002 specification](../specs/002-local-accounts-authorization/spec.md), [requirements quality checklist](../specs/002-local-accounts-authorization/checklists/requirements.md) and [validation](../specs/002-local-accounts-authorization/validation.md). Selection readiness for SPECIFY confirmed against actual protected `main` integration `5c17fcbb753c435015ae419074b9fe6d193bbfc6` (PR #3). R002 specification was clarified and G01 was approved by the maintainer on 2026-12-24 UTC (V008). Phase 0/1 planning is complete on `feature/002-local-accounts-authorization`, with [plan](../specs/002-local-accounts-authorization/plan.md), research, data model, contracts, quickstart and security review. Task generation and analysis are complete. The maintainer approved G02 and IMPLEMENT readiness is recorded in [V013](../specs/002-local-accounts-authorization/validation.md#final-g02-and-implement-readiness). R002 is implementing on the approved feature branch. Packaged acceptance and G03 remain pending.
 
 ### R003 — Style curricula and membership
 
@@ -351,3 +351,7 @@ flowchart TD
 | 2026-12-22 UTC | R001 | Implementing → Validating | G03 PASS, T001–T044 complete. Exact candidate evidence V079–V083 in R001 validation; G04/G05 remain pending. |
 | 2026-12-22 UTC | R001 | Validating → Integration Ready → Integrated | G04 PASS (V086), approved PR #1 merged into protected `main` at `805ad544710b84a72c323de6f68207f8189074f9` (V087). Actual tree and post-integration checks verified. T045–T047 complete; G05 pending. |
 | 2026-12-23 UTC | R001 | Integrated — corrective integration and review-ordering follow-up | Corrective G04 PASS, PR #2 merged at `862aba19f0489071a06f84890d889cae32890efb` (V091). Foundation-only G05 technical checks passed on the first and third attempts, protected verification failed (V092). ADR-018 review-ordering correction approved (V093), new G04/G05 pending. |
+| 2026-12-23 UTC | R002 | Approved → Ready → Specifying | Maintainer invoked `$speckit-specify R002` after SPECIFY-readiness assessment, actual R001 prerequisite integration at `5c17fcbb753c435015ae419074b9fe6d193bbfc6` verified. Draft specification, requirements-quality review and validation record created on the dedicated R002 branch. G01 approval remains pending. |
+| 2026-12-24 UTC | R002 | Specifying — G01 approved | The maintainer explicitly approved the clarified specification and its 16/16 requirements-quality review (V008). R002 is ready for planning and its own G02/IMPLEMENT readiness decisions. |
+| 2026-12-24 UTC | R002 | Specifying → Planning | Maintainer invoked `$speckit-plan` after V008 G01 approval. Phase 0/1 design artifacts and proposed ADR-019 produced (V009). R002 security controls and risk dispositions, tasks, analysis and final G02 approval remain pending. |
+| 2026-12-24 UTC | R002 | Planning — G02 approved | Maintainer approved the reviewed V012 design and applicable profile and risk scope. V013 records IMPLEMENT readiness and T001 completion. |

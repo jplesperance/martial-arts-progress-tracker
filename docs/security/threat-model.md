@@ -338,6 +338,17 @@ planning. Link these stable threat IDs from feature specifications and validatio
 artifacts. Add new IDs when the actual endpoint contracts, runtime settings, schema,
 data flows and deployment layout become available.
 
+## R002 implementation delta
+
+R002 preserves the R001 transport and storage boundary and adds local
+credentials, volatile sessions, protected account-state verification, scoped
+authorization, guarded account commands and host-only event review. The
+[feature threat register](../../specs/002-local-accounts-authorization/security-verification.md#threat-register-and-proposed-controltest-mapping)
+records the affected threats, tests and four approved local ASVS scope
+dispositions. The [feature validation record](../../specs/002-local-accounts-authorization/validation.md)
+tracks the candidate evidence and gate status. R003 and R011 retain ownership
+of actual style membership and external restoration respectively.
+
 ## Validation and remaining work
 
 - Static assessment. `git status --short --branch`, `git rev-parse HEAD`,

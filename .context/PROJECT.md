@@ -167,6 +167,18 @@ ADR-011/012 and V066–V070 capture the signed Alpine security patches and locke
 
 R002 now has its actual R001 integration prerequisite satisfied. Its account/authorization design must use the integrated local HTTPS/HTTP1.1, internal mTLS, storage initialization and migration, protected diagnostics, status interface and verification/evidence controls. Reassess the two approved R001-only ASVS gaps (V11.3.3 authenticated storage and V16.4.3 incident review/logging) at R002 G02 before authenticated activity or account data. R011 retains its USB backup and controlled restore scope and R004/R006 prerequisites; reuse the integrated storage/recovery contracts and review encryption/key separation at its design gate. R002 and R011 statuses remain Approved pending their respective readiness decisions.
 
+### R002 source implementation and acceptance preparation (2026-12-24 UTC)
+
+R002 G01 and G02 are approved on the integrated R001 foundation. R002 source
+implements two fixed local role accounts, in-memory sessions, authenticated
+account state, guarded migration and key restoration, and host event review.
+The dedicated acceptance guest has a 120 GiB system disk. Independent source
+review and targeted probes are recorded in
+[R002 validation](../specs/002-local-accounts-authorization/validation.md#local-implementation-checkpoint-and-g03-blockers).
+G03 still requires exact static dispositions and full isolated candidate evidence.
+R003 remains responsible for real style assignments and permissions. R011 owns
+external backup and recovery.
+
 ### R001 protected review ordering correction (2026-12-23 UTC)
 
 Corrective G04 passed and PR #2 merged into protected main at

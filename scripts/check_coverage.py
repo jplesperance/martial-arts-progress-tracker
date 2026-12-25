@@ -8,12 +8,30 @@ from typing import Any
 
 CRITICAL = {
     Path("src/martial_arts_tracker") / name
-    for name in ("app.py", "config.py", "security.py", "db.py", "diagnostics.py", "__main__.py")
+    for name in (
+        "app.py",
+        "config.py",
+        "security.py",
+        "db.py",
+        "diagnostics.py",
+        "__main__.py",
+        "accounts.py",
+        "sessions.py",
+        "authorization.py",
+        "auth_http.py",
+        "operator_accounts.py",
+        "password_policy.py",
+        "protected_files.py",
+    )
 } | {
     Path(name)
     for name in (
         "migrations/env.py",
         "migrations/versions/0001_foundation.py",
+        "migrations/versions/0002_local_accounts.py",
+        "scripts/review_security_events.py",
+        "scripts/restore_account_key.py",
+        "scripts/build_password_policy.py",
         "scripts/verify_candidate.py",
         "scripts/check_coverage.py",
         "scripts/check_bandit.py",

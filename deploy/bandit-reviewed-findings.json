@@ -1,18 +1,45 @@
 {
   "bandit_version": "1.9.4",
-  "approval": "R001 V077 and V083; same seven issue contexts confirmed in G04 V084; fresh exact candidate security review required",
+  "approval": "R002 V024 and V025. Maintainer approved 12 independently reviewed findings in raw report 28234d04b738fc84b78f4eb09e453ed023d7cbe682e8a3a59575005411a090e3; V028 confirms identical findings and revised session-handler source binding.",
   "source_sha256": {
-    "scripts/build_candidate.py": "adfe3dc45af75b2a72ad6d1116a4f6d2e6ddf22ed7076f7dcfbac10200637e75",
-    "scripts/check_coverage.py": "11812ad1d45ba1d0af32e411b06c44fc7a723460b4fb675452690f90be8f8d0e",
-    "scripts/verify_candidate.py": "05f7d7b9f79df6c3cf4ac655dc0082aa72949b937168fe7319154f424c936a62",
-    "src/martial_arts_tracker/__main__.py": "3e57e11b175973a9f154f73d0f0de73893d51101d24a988bfd07b4db9196765e",
-    "src/martial_arts_tracker/config.py": "7b20a4bcf44cc1fda4b0bdbb40ac48d2741ffa4f775f6e5689a2841aa2c8160f",
-    "src/martial_arts_tracker/security.py": "faba700960834e409d532dac8d5306829040ef01f6a6f46e0eea959e0483f812",
-    "deploy/Caddyfile": "bc9bf2749fd4ba2f13b879d6dd61cdf7cb77be0d8e9972188f60db3ce97265a7",
-    "compose.yaml": "13ea0aab0ea3c34c0e96de506b9a7288bdf40a0a38026235dc2f164578b82fe9",
-    "deploy/guarded-compose": "c3a316adff253a70cfd27c8d9277611333f6f9b77ea2d39c1869d41d14cba0c6",
-    "deploy/verify-firewall": "e152834f5db58ff65ffd2f2ecf4d630c5b5d3132218d09b7bfd48b2fccab2f16",
-    "Dockerfile": "1abc5616a2645f820f92ebcce354e10d7a8ac658463ef4c2d899a8957eed4dac"
+    "Dockerfile":
+      "21f7fd22a5f24e67eb495db0476cfd70ae984bfbd890283559f5c09288b713b8",
+    "compose.yaml":
+      "fafe7d0bf787b45ff9caddcd22b5bf4c954477b19c475cf3af4b03f3ec2ee85e",
+    "deploy/Caddyfile":
+      "822afd863a8039ed5a3b1093901d64dd91ff6f58c4ef236885304f549fdfa442",
+    "deploy/guarded-compose":
+      "36ae6d6715d4d4112826703d2da93aacf7f9bb12cd01753e68767954a9fc65f7",
+    "deploy/r002-security-review.service":
+      "5c9c6a7c9bf54a09cc05dea139d390103ad992e3b8cb6cfe70c1afeadae79f04",
+    "deploy/r002-security-review.timer":
+      "151a64dd7f65f790cf93ef9a84cd5f321bd863988ee25b694d5f1ed632a64349",
+    "deploy/verify-firewall":
+      "e152834f5db58ff65ffd2f2ecf4d630c5b5d3132218d09b7bfd48b2fccab2f16",
+    "scripts/build_candidate.py":
+      "87bf135494c784c39fb63ec0f3ca3fb5ec1c7acc794c625f6fc06f6e9679cde8",
+    "scripts/check_coverage.py":
+      "69c2d3bc39232de5d11e2a0c2625ebab7a0272b55678ece828e9faaf2014969d",
+    "scripts/restore_account_key.py":
+      "73ae3d9572034e26d9e50433025067ff2d5b628158fae233189bc7e30d42bd7a",
+    "scripts/review_security_events.py":
+      "f7e15f52066f202035306e93293bad9885019ec074833d928ce31f6727ae1fef",
+    "scripts/verify_candidate.py":
+      "6fb564d6be3f89914559a78988af9fd6c9610ba4338e13e0ae62058f20ae866f",
+    "src/martial_arts_tracker/__main__.py":
+      "d8a0bdb3439a965bef93d846141c27ae2dcbbe71e6f63b4a97f3b9464d6c019c",
+    "src/martial_arts_tracker/auth_http.py":
+      "d9a7e7ed2087e2f105bd798342dc01492be30ad95b8ff44575e7e514232785a7",
+    "src/martial_arts_tracker/config.py":
+      "35887ca62f7dea01f5e9315c9d549033a8c74b26a7b481492f413f42ea1acf3c",
+    "src/martial_arts_tracker/db.py":
+      "2a882550b5a63f55a5ce7a8d9f5fcdcc42c1130ce52e9d1e3afb882521cfd508",
+    "src/martial_arts_tracker/protected_files.py":
+      "3ce9ec96ee07995e5313b137034f9f9a85b9d5923e795cee798c92ef83212a93",
+    "src/martial_arts_tracker/security.py":
+      "f55c1168cfc105840457c78502df71725fabd7eb0686d799041c5a9103513c70",
+    "src/martial_arts_tracker/app.py":
+      "df7424901f5c75aebc8a00f8ae7812a464ef68f20590c5f9163f0f7125bd3bbb"
   },
   "findings": [
     {
@@ -31,22 +58,22 @@
     {
       "test_id": "B603",
       "filename": "scripts/build_candidate.py",
-      "line_number": 55,
+      "line_number": 59,
       "line_range": [
-        55,
-        56,
-        57,
-        58,
         59,
         60,
         61,
-        62
+        62,
+        63,
+        64,
+        65,
+        66
       ],
       "col_offset": 15,
       "end_col_offset": 9,
       "issue_severity": "LOW",
       "issue_confidence": "HIGH",
-      "code": "54     try:\n55         return subprocess.run(  # noqa: S603 - fixed command templates and validated candidate inputs\n56             args,\n57             cwd=root,\n58             check=True,\n59             text=True,\n60             capture_output=True,\n61             timeout=1800,\n62         ).stdout.strip()\n63     except (OSError, subprocess.SubprocessError) as exc:\n"
+      "code": "58     try:\n59         return subprocess.run(  # noqa: S603 - fixed command templates and validated candidate inputs\n60             args,\n61             cwd=root,\n62             check=True,\n63             text=True,\n64             capture_output=True,\n65             timeout=1800,\n66         ).stdout.strip()\n67     except (OSError, subprocess.SubprocessError) as exc:\n"
     },
     {
       "test_id": "B405",
@@ -64,15 +91,92 @@
     {
       "test_id": "B314",
       "filename": "scripts/check_coverage.py",
-      "line_number": 105,
+      "line_number": 123,
       "line_range": [
-        105
+        123
       ],
       "col_offset": 11,
       "end_col_offset": 29,
       "issue_severity": "MEDIUM",
       "issue_confidence": "HIGH",
-      "code": "104         raise CoverageError(\"unexpected XML document type or entity declaration\")\n105     root = ET.fromstring(xml)  # noqa: S314 - DTD and entity declarations rejected above\n106     suites = [root] if root.tag == \"testsuite\" else root.findall(\".//testsuite\")\n"
+      "code": "122         raise CoverageError(\"unexpected XML document type or entity declaration\")\n123     root = ET.fromstring(xml)  # noqa: S314 - DTD and entity declarations rejected above\n124     suites = [root] if root.tag == \"testsuite\" else root.findall(\".//testsuite\")\n"
+    },
+    {
+      "test_id": "B404",
+      "filename": "scripts/restore_account_key.py",
+      "line_number": 7,
+      "line_range": [
+        7
+      ],
+      "col_offset": 0,
+      "end_col_offset": 17,
+      "issue_severity": "LOW",
+      "issue_confidence": "HIGH",
+      "code": "6 import stat\n7 import subprocess\n8 import sys\n"
+    },
+    {
+      "test_id": "B603",
+      "filename": "scripts/restore_account_key.py",
+      "line_number": 163,
+      "line_range": [
+        163,
+        164,
+        165
+      ],
+      "col_offset": 13,
+      "end_col_offset": 5,
+      "issue_severity": "LOW",
+      "issue_confidence": "HIGH",
+      "code": "162     ]\n163     result = subprocess.run(  # noqa: S603 - fixed verifier argv and validated mount paths\n164         command, check=False, timeout=25, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL\n165     )\n166     return result.returncode == 0\n"
+    },
+    {
+      "test_id": "B404",
+      "filename": "scripts/review_security_events.py",
+      "line_number": 10,
+      "line_range": [
+        10
+      ],
+      "col_offset": 0,
+      "end_col_offset": 17,
+      "issue_severity": "LOW",
+      "issue_confidence": "HIGH",
+      "code": "9 import stat\n10 import subprocess\n11 import tempfile\n"
+    },
+    {
+      "test_id": "B603",
+      "filename": "scripts/review_security_events.py",
+      "line_number": 182,
+      "line_range": [
+        182,
+        183,
+        184,
+        185,
+        186,
+        187,
+        188,
+        189,
+        190,
+        191,
+        192,
+        193,
+        194,
+        195,
+        196,
+        197,
+        198,
+        199,
+        200,
+        201,
+        202,
+        203,
+        204,
+        205
+      ],
+      "col_offset": 11,
+      "end_col_offset": 5,
+      "issue_severity": "LOW",
+      "issue_confidence": "HIGH",
+      "code": "181     )\n182     return subprocess.run(  # noqa: S603 - fixed local reader, protected cursor is validated\n183         [\n184             \"/usr/bin/journalctl\",\n185             \"--no-pager\",\n186             \"--quiet\",\n187             \"--output=json\",\n188             \"--output-fields=MESSAGE,_UID,_COMM,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER,CONTAINER_TAG\",\n189             *selection,\n190             \"CONTAINER_TAG=r001-app\",\n191             \"_SYSTEMD_UNIT=docker.service\",\n192             \"_UID=0\",\n193             \"+\",\n194             \"SYSLOG_IDENTIFIER=r002-operator\",\n195             \"_UID=0\",\n196             \"+\",\n197             \"_COMM=systemd-journal\",\n198             \"_UID=0\",\n199         ],\n200         text=True,\n201         errors=\"replace\",\n202         capture_output=True,\n203         timeout=30,\n204         check=False,\n205     )\n206 \n"
     },
     {
       "test_id": "B404",
@@ -90,34 +194,56 @@
     {
       "test_id": "B603",
       "filename": "scripts/verify_candidate.py",
-      "line_number": 330,
+      "line_number": 338,
       "line_range": [
-        330,
-        331,
-        332,
-        333,
-        334,
-        335,
-        336
+        338,
+        339,
+        340,
+        341,
+        342,
+        343,
+        344
       ],
       "col_offset": 17,
       "end_col_offset": 9,
       "issue_severity": "LOW",
       "issue_confidence": "HIGH",
-      "code": "329     try:\n330         result = subprocess.run(  # noqa: S603 - fixed command templates, exact reviewed inputs\n331             args,\n332             capture_output=True,\n333             timeout=1800,\n334             env=env,\n335             check=False,\n336         )\n337         if not output_file:\n"
+      "code": "337     try:\n338         result = subprocess.run(  # noqa: S603 - fixed command templates, exact reviewed inputs\n339             args,\n340             capture_output=True,\n341             timeout=1800,\n342             env=env,\n343             check=False,\n344         )\n345         if not output_file:\n"
     },
     {
       "test_id": "B104",
       "filename": "src/martial_arts_tracker/__main__.py",
-      "line_number": 79,
+      "line_number": 84,
       "line_range": [
-        79
+        84
       ],
       "col_offset": 17,
       "end_col_offset": 26,
       "issue_severity": "MEDIUM",
       "issue_confidence": "MEDIUM",
-      "code": "78             app,\n79             host=\"0.0.0.0\",  # noqa: S104 - private mutually authenticated container listener\n80             port=PORT,\n"
+      "code": "83             app,\n84             host=\"0.0.0.0\",  # noqa: S104 - private mutually authenticated container listener\n85             port=PORT,\n"
+    },
+    {
+      "test_id": "B105",
+      "filename": "src/martial_arts_tracker/auth_http.py",
+      "line_number": 96,
+      "line_range": [
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100
+      ],
+      "col_offset": 4,
+      "end_col_offset": 21,
+      "issue_severity": "LOW",
+      "issue_confidence": "MEDIUM",
+      "code": "95     \"forbidden\": \"Access denied\",\n96     \"password_policy\": \"Password does not meet requirements\",\n97     \"conflict\": \"Session or account state conflict\",\n98     \"too_many_requests\": \"Try again later\",\n99     \"unavailable\": \"Service unavailable\",\n100 }\n101 \n102 \n103 def _failure(error: SessionError) -> Response:\n104     headers = response_headers()\n105     if error.retry_after is not None:\n106         headers[\"Retry-After\"] = str(error.retry_after)\n"
     }
   ]
 }

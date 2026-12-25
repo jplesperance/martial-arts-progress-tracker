@@ -27,7 +27,7 @@
 
 (bad_request) {
 	header Cache-Control no-store
-	@status path /api/v1/status
+	@status path /api/v1/status /api/v1/session /api/v1/session/login /api/v1/session/logout /api/v1/session/password /api/v1/session/activity
 	handle @status {
 		header Content-Type application/json
 		respond "{\"code\":\"bad_request\",\"message\":\"Invalid request\"}" 400
@@ -84,7 +84,7 @@ https://tracker.home.arpa:8443 {
 			@upstream_unavailable status 502 503 504
 			handle_response @upstream_unavailable {
 				header Cache-Control no-store
-				@api path /api/v1/status
+				@api path /api/v1/status /api/v1/session /api/v1/session/login /api/v1/session/logout /api/v1/session/password /api/v1/session/activity
 				handle @api {
 					header Content-Type application/json
 					respond "{\"code\":\"unavailable\",\"message\":\"Service unavailable\"}" 503
@@ -115,7 +115,13 @@ https://tracker.home.arpa:8443 {
 	handle_errors 405 {
 		import security_headers
 		header Cache-Control no-store
-		@api path /api/v1/status
+		@auth_post path /api/v1/session/login /api/v1/session/logout /api/v1/session/password /api/v1/session/activity
+		handle @auth_post {
+			header Allow POST
+			header Content-Type application/json
+			respond "{\"code\":\"method_not_allowed\",\"message\":\"Method not allowed\"}" 405
+		}
+		@api path /api/v1/status /api/v1/session
 		handle @api {
 			header Allow GET
 			header Content-Type application/json
@@ -129,7 +135,7 @@ https://tracker.home.arpa:8443 {
 	handle_errors 413 {
 		import security_headers
 		header Cache-Control no-store
-		@api path /api/v1/status
+		@api path /api/v1/status /api/v1/session /api/v1/session/login /api/v1/session/logout /api/v1/session/password /api/v1/session/activity
 		handle @api {
 			header Content-Type application/json
 			respond "{\"code\":\"request_too_large\",\"message\":\"Request too large\"}" 413
@@ -146,7 +152,7 @@ https://tracker.home.arpa:8443 {
 	handle_errors {
 		import security_headers
 		header Cache-Control no-store
-		@status path /api/v1/status
+		@status path /api/v1/status /api/v1/session /api/v1/session/login /api/v1/session/logout /api/v1/session/password /api/v1/session/activity
 		handle @status {
 			header Content-Type application/json
 			respond "{\"code\":\"unavailable\",\"message\":\"Service unavailable\"}" 503
@@ -163,7 +169,7 @@ https://:8443 {
 	abort @untrusted
 	import security_headers
 	header Cache-Control no-store
-	@api path /api/v1/status
+	@api path /api/v1/status /api/v1/session /api/v1/session/login /api/v1/session/logout /api/v1/session/password /api/v1/session/activity
 	handle @api {
 		header Content-Type application/json
 		respond "{\"code\":\"bad_request\",\"message\":\"Invalid request\"}" 400

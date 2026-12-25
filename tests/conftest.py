@@ -10,8 +10,22 @@ from martial_arts_tracker.db import initialize
 
 
 @pytest.fixture
-def app_config(tmp_path: Path) -> Config:
-    cfg = Config(tmp_path, "cdbd829b-2578-4fe4-8d30-1b3d26cb984b", "172.31.80.2", "test-version")
+def account_key_path(tmp_path: Path) -> Path:
+    path = tmp_path / "synthetic-account-key"
+    path.write_bytes(b"k" * 32)
+    path.chmod(0o400)
+    return path
+
+
+@pytest.fixture
+def app_config(tmp_path: Path, account_key_path: Path) -> Config:
+    cfg = Config(
+        tmp_path,
+        "cdbd829b-2578-4fe4-8d30-1b3d26cb984b",
+        "172.31.80.2",
+        "test-version",
+        account_key_path,
+    )
     initialize(cfg)
     return cfg
 

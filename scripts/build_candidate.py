@@ -22,6 +22,10 @@ class BuildError(RuntimeError):
     """Candidate input or artifact identity could not be established."""
 
 
+POLICY_LOOKUP_SOURCE = "deploy/password-policy/lookup.sha256"
+POLICY_LOOKUP_RUNTIME = "/app/" + POLICY_LOOKUP_SOURCE
+POLICY_LOOKUP_SHA256 = "82c75ea168b2813185708c4c36eea5d936b87164b6b83091f1a29a43070f90c0"
+
 BASE_IMAGES = {"python", "alpine"}
 BUILD_STAGES = ("uv-build", "frontend-build", "python-build", "runtime", "proxy-build", "proxy")
 STAGE_DEPENDENCIES = {
@@ -202,6 +206,11 @@ def check_uv_inventory(root: Path, evidence: Path) -> None:
         raise BuildError("resolved uv modules differ from approved Cargo lock")
 
 
+def verify_password_policy_digest(value: str) -> None:
+    if value != POLICY_LOOKUP_SHA256:
+        raise BuildError("installed password policy differs from the approved artifact")
+
+
 def container_digest(root: Path, identifier: str, executable: str) -> str:
     parts = run(
         [
@@ -364,6 +373,13 @@ def build(root: Path, evidence: Path) -> dict[str, Any]:
     report.write_text(output + "\n")
     reports[report.name] = digest_file(report)
     check_uv_inventory(root, evidence)
+    if inputs.get(POLICY_LOOKUP_SOURCE) != POLICY_LOOKUP_SHA256:
+        raise BuildError("candidate source password policy differs from the approved artifact")
+    lookup = container_digest(root, stage_ids["runtime"], POLICY_LOOKUP_RUNTIME)
+    verify_password_policy_digest(lookup)
+    policy_report = evidence / "password-policy.sha256"
+    policy_report.write_text(lookup + "\n")
+    reports[policy_report.name] = digest_file(policy_report)
     uv_path = shutil.which("uv")
     uv_hash = container_digest(root, stage_ids["uv-build"], "/usr/local/bin/uv")
     if (

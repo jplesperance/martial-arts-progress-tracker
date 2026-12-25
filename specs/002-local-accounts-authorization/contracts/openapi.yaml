@@ -1,0 +1,707 @@
+openapi: 3.1.0
+info:
+  title: Black Tiger Martial Arts Tracker API
+  version: 1.1.0
+  description: Proposed R002 local account and session API. Existing R001 status operation retained. Browser access
+    only on the approved trusted dual-family LAN HTTPS HTTP/1.1 ingress, with private mutual TLS to the application.
+servers:
+- url: /
+paths:
+  /api/v1/status:
+    get:
+      operationId: getFoundationStatus
+      summary: Return minimal foundation identity and readiness
+      description: Available to browser clients only through the approved trusted LAN IPv4/IPv6 HTTPS HTTP/1.1 ingress
+        at tracker.home.arpa. The same operation may be called through the mutually authenticated TLS proxy-to-application
+        connection and by the mutually authenticated local container health probe described in the operator contract.
+        All other direct backend access is denied. No query parameters or request body are accepted. The response
+        contains no storage identity, configuration, diagnostics or training data. After routing, all emitted errors
+        use the documented status, bounded JSON error and no-store header. Before routing, the ingress may emit
+        the documented bounded plaintext 400, 413, 431, 501 or 505 response, or the empty 417 response or terminate
+        a connection when an HTTP response cannot safely be formed. A closed connection has no HTTP response or
+        headers. The enumerated Caddy parser-generated 400, 417, 431, 501 and 505 responses before routing may omit
+        security and cache headers under ADR-008, ADR-009 and ADR-015, must close HTTP/1.1 without forwarding, and
+        contain fixed generic plaintext at most 120 bytes or the approved empty 417. Every routed error and other
+        emitted response retains its applicable header requirements.
+      security: []
+      responses:
+        '200':
+          description: Foundation is ready
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '405':
+          description: Unsupported method (including writes). JSON code method_not_allowed.
+          headers:
+            Allow:
+              schema:
+                type: string
+                const: GET
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request exceeds the configured body limit. Use JSON code request_too_large if routed, or
+            the bounded generic plaintext response if rejected before routing. If a safe HTTP response cannot be
+            formed, ingress may close the connection.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+            text/plain:
+              schema:
+                type: string
+                maxLength: 120
+        '417':
+          description: Unsupported Expect rejected by the HTTP/1.1 parser before routing. ADR-015 permits an empty
+            response with connection closure and no forwarding, without security/cache headers.
+        '431':
+          description: Headers exceed the configured limit. Emit bounded generic plaintext (at most 120 bytes),
+            containing no reflected input, application data or executable markup, or safely close the connection
+            before routing. Only a Caddy parser-generated pre-routing 431 may omit security and cache headers and
+            must close its HTTP/1.1 connection without forwarding the request. All application and routed proxy
+            431 responses retain the required headers.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            text/plain:
+              schema:
+                type: string
+                maxLength: 120
+        '501':
+          description: Unsupported Transfer-Encoding rejected by the Caddy HTTP/1.1 parser before routing. ADR-009
+            permits security/cache header omission for this fixed bounded plaintext rejection with connection closure
+            and no forwarding.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            text/plain:
+              schema:
+                type: string
+                maxLength: 120
+        '505':
+          description: Unsupported HTTP protocol version rejected before routing. ADR-015 permits security/cache
+            header omission for the fixed bounded plaintext response with connection closure and no forwarding.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            text/plain:
+              schema:
+                type: string
+                maxLength: 120
+        '503':
+          description: Service unavailable, unready or at bounded capacity. JSON code unavailable. The ingress normalizes
+            an upstream 503 or unavailable upstream to this response when the request can be routed.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Unexpected sanitized application error. JSON code internal_error.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/session:
+    get:
+      operationId: getSession
+      summary: Read the current session identity
+      description: Passive no-body, no-query same-origin session lookup. Does not refresh idle time. An absent,
+        revoked, expired or mismatched account session is denied.
+      security:
+      - SessionCookie: []
+      responses:
+        '200':
+          description: Current verified role and session CSRF proof. Passive observation does not refresh inactivity.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionView'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '400':
+          $ref: '#/components/responses/AuthBadRequest'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowedGET'
+        '413':
+          $ref: '#/components/responses/AuthTooLarge'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+        '500':
+          $ref: '#/components/responses/AuthInternalError'
+        '417':
+          $ref: '#/components/responses/Transport417'
+        '431':
+          $ref: '#/components/responses/Transport431'
+        '501':
+          $ref: '#/components/responses/Transport501'
+        '505':
+          $ref: '#/components/responses/Transport505'
+  /api/v1/session/login:
+    post:
+      operationId: loginSession
+      summary: Sign in to one local account
+      description: Exact origin and custom request marker required. Accept bounded JSON only. A still-valid presented
+        session requires logout first. Unknown, disabled and wrong-password sign-in receives the same generic denial.
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/OriginRequired'
+      - $ref: '#/components/parameters/RequestMarker'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+      responses:
+        '200':
+          description: Fresh session with independently generated authentication cookie and CSRF proof.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookieSet'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionView'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '409':
+          $ref: '#/components/responses/AuthConflict'
+        '429':
+          $ref: '#/components/responses/AuthTooManyRequests'
+        '400':
+          $ref: '#/components/responses/AuthBadRequest'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowedPOST'
+        '413':
+          $ref: '#/components/responses/AuthTooLarge'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+        '500':
+          $ref: '#/components/responses/AuthInternalError'
+        '417':
+          $ref: '#/components/responses/Transport417'
+        '431':
+          $ref: '#/components/responses/Transport431'
+        '501':
+          $ref: '#/components/responses/Transport501'
+        '505':
+          $ref: '#/components/responses/Transport505'
+  /api/v1/session/logout:
+    post:
+      operationId: logoutSession
+      summary: Revoke the current session
+      description: Require valid session, origin and CSRF proof. Empty body only. Revokes only the presented session
+        and expires its cookie.
+      security:
+      - SessionCookie: []
+      parameters:
+      - $ref: '#/components/parameters/OriginRequired'
+      - $ref: '#/components/parameters/RequestMarker'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: Session revoked; cookie expired.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookieSet'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '400':
+          $ref: '#/components/responses/AuthBadRequest'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowedPOST'
+        '413':
+          $ref: '#/components/responses/AuthTooLarge'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+        '500':
+          $ref: '#/components/responses/AuthInternalError'
+        '417':
+          $ref: '#/components/responses/Transport417'
+        '431':
+          $ref: '#/components/responses/Transport431'
+        '501':
+          $ref: '#/components/responses/Transport501'
+        '505':
+          $ref: '#/components/responses/Transport505'
+  /api/v1/session/password:
+    post:
+      operationId: changeSessionPassword
+      summary: Change the current account password
+      description: Require active session and CSRF proof. Verify current credential and new password policy; atomically
+        update only the current account. Invalidate earlier sessions for that account and expire the current cookie.
+      security:
+      - SessionCookie: []
+      parameters:
+      - $ref: '#/components/parameters/OriginRequired'
+      - $ref: '#/components/parameters/RequestMarker'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeInput'
+      responses:
+        '204':
+          description: Password changed; fresh sign-in required.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookieSet'
+        '400':
+          $ref: '#/components/responses/AuthPasswordRejected'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '409':
+          $ref: '#/components/responses/AuthConflict'
+        '429':
+          $ref: '#/components/responses/AuthTooManyRequests'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowedPOST'
+        '413':
+          $ref: '#/components/responses/AuthTooLarge'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+        '500':
+          $ref: '#/components/responses/AuthInternalError'
+        '417':
+          $ref: '#/components/responses/Transport417'
+        '431':
+          $ref: '#/components/responses/Transport431'
+        '501':
+          $ref: '#/components/responses/Transport501'
+        '505':
+          $ref: '#/components/responses/Transport505'
+  /api/v1/session/activity:
+    post:
+      operationId: recordSessionActivity
+      summary: Refresh inactivity after user interaction
+      description: Require active session, origin and CSRF proof, empty body. Server uses its own clock and refuses
+        expired or revoked sessions. Absolute age cannot be extended; UI invokes only on authenticated user interaction.
+      security:
+      - SessionCookie: []
+      parameters:
+      - $ref: '#/components/parameters/OriginRequired'
+      - $ref: '#/components/parameters/RequestMarker'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: Valid user activity recorded.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '400':
+          $ref: '#/components/responses/AuthBadRequest'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowedPOST'
+        '413':
+          $ref: '#/components/responses/AuthTooLarge'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+        '500':
+          $ref: '#/components/responses/AuthInternalError'
+        '417':
+          $ref: '#/components/responses/Transport417'
+        '431':
+          $ref: '#/components/responses/Transport431'
+        '501':
+          $ref: '#/components/responses/Transport501'
+        '505':
+          $ref: '#/components/responses/Transport505'
+components:
+  headers:
+    NoStore:
+      description: Prevent caching of current status and failures
+      schema:
+        type: string
+        const: no-store
+    SessionCookieSet:
+      description: Issue a new opaque cookie on successful login, or expire it after successful logout/password
+        change. Secure, HttpOnly, SameSite=Strict, Path=/, no Domain.
+      required: true
+      schema:
+        type: string
+    RetryAfter:
+      description: Bounded delay in seconds for a credential throttle, occupied KDF slot or session capacity retry.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 60
+      required: true
+  responses:
+    BadRequest:
+      description: Invalid routed request, including unexpected query or nonempty body within the size limit or
+        invalid authority. JSON code bad_request with required headers. Only the enumerated pre-routing Caddy parser
+        400 cases in ADR-009 and ADR-015 may instead return fixed generic plaintext and close the connection without
+        the listed security/cache headers.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        text/plain:
+          schema:
+            type: string
+            maxLength: 120
+    AuthBadRequest:
+      description: Malformed, unsupported framing, input or exact-origin request. Routed JSON bad_request. A documented
+        Caddy pre-router 400 may be fixed bounded plaintext, close before forwarding and omit headers only within
+        the R001 approved exceptions.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+        text/plain:
+          schema:
+            type: string
+            maxLength: 120
+    AuthUnauthorized:
+      description: Invalid or absent session, or generic invalid sign-in credentials. No account status or existence
+        disclosure. JSON unauthenticated or invalid_credentials; stale cookie may be expired.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthForbidden:
+      description: Valid session without required permission or missing/invalid CSRF proof. No protected operation.
+        JSON forbidden.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthConflict:
+      description: Current valid presented session requires sign-out before new login, or concurrent credential
+        state changed before commit. JSON conflict.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthTooLarge:
+      description: Bounded ingress/request-body limit exceeded, or parser closes safely. Routed JSON request_too_large;
+        pre-router may emit bounded fixed plaintext.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+        text/plain:
+          schema:
+            type: string
+            maxLength: 120
+    AuthTooManyRequests:
+      description: Shared credential throttle, occupied bounded KDF slot, or session limit. JSON too_many_requests.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthUnavailable:
+      description: Storage, key, readiness or bounded dependency unavailable. JSON unavailable.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthInternalError:
+      description: Unexpected error, safely bounded. JSON internal_error.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthPasswordRejected:
+      description: Malformed password change, current credential mismatch or password policy rejection. JSON bad_request,
+        invalid_credentials or password_policy; valid current session remains unless current state changed.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    Transport417:
+      description: Unsupported Expect rejected by the HTTP/1.1 parser before routing. ADR-015 permits an empty response
+        with connection closure and no forwarding, without security/cache headers.
+    Transport431:
+      description: Headers exceed the configured limit. Emit bounded generic plaintext (at most 120 bytes), containing
+        no reflected input, application data or executable markup, or safely close the connection before routing.
+        Only a Caddy parser-generated pre-routing 431 may omit security and cache headers and must close its HTTP/1.1
+        connection without forwarding the request. All application and routed proxy 431 responses retain the required
+        headers.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        text/plain:
+          schema:
+            type: string
+            maxLength: 120
+    Transport501:
+      description: Unsupported Transfer-Encoding rejected by the Caddy HTTP/1.1 parser before routing. ADR-009 permits
+        security/cache header omission for this fixed bounded plaintext rejection with connection closure and no
+        forwarding.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        text/plain:
+          schema:
+            type: string
+            maxLength: 120
+    Transport505:
+      description: Unsupported HTTP protocol version rejected before routing. ADR-015 permits security/cache header
+        omission for the fixed bounded plaintext response with connection closure and no forwarding.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        text/plain:
+          schema:
+            type: string
+            maxLength: 120
+    AuthMethodNotAllowedGET:
+      description: Unsupported method on exact path. JSON method_not_allowed.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Allow:
+          schema:
+            type: string
+            const: GET
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthMethodNotAllowedPOST:
+      description: Unsupported method on exact path. JSON method_not_allowed.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Allow:
+          schema:
+            type: string
+            const: POST
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+  schemas:
+    ReadyStatus:
+      type: object
+      additionalProperties: false
+      required:
+      - application
+      - version
+      - status
+      properties:
+        application:
+          type: string
+          const: Black Tiger Martial Arts Tracker
+        version:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: Identifiable candidate version from immutable build metadata; full provenance retained for
+            reviewer.
+        status:
+          type: string
+          const: ready
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: string
+          enum:
+          - bad_request
+          - method_not_allowed
+          - request_too_large
+          - unavailable
+          - internal_error
+        message:
+          type: string
+          maxLength: 120
+          description: Bounded, generic message without paths, credentials, stack traces or private payloads.
+    LoginInput:
+      type: object
+      additionalProperties: false
+      required:
+      - username
+      - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          writeOnly: true
+          description: Exact input, bounded UTF-8 bytes. Never returned or logged.
+    PasswordChangeInput:
+      type: object
+      additionalProperties: false
+      required:
+      - current_password
+      - new_password
+      properties:
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          writeOnly: true
+        new_password:
+          type: string
+          minLength: 15
+          maxLength: 128
+          writeOnly: true
+          description: Subject to approved password policy, exact UTF-8 without truncation or transformation.
+    SessionView:
+      type: object
+      additionalProperties: false
+      required:
+      - account_id
+      - username
+      - role
+      - csrf_token
+      properties:
+        account_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: ^[a-z0-9][a-z0-9._-]{2,31}$
+        role:
+          type: string
+          enum:
+          - student
+          - instructor
+        csrf_token:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+          description: Per-session synchronizer proof for unsafe operations. Transient same-origin use only, not
+            an authentication bearer token.
+    AuthError:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: string
+          enum:
+          - bad_request
+          - method_not_allowed
+          - request_too_large
+          - unauthenticated
+          - invalid_credentials
+          - password_policy
+          - forbidden
+          - conflict
+          - too_many_requests
+          - unavailable
+          - internal_error
+        message:
+          type: string
+          maxLength: 120
+          description: Bounded fixed generic message. No user-supplied values, account existence, passwords, credentials,
+            stack traces or paths.
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-r002-session
+      description: Opaque secure host-only session cookie. Never a client-selected role or account identifier.
+  parameters:
+    OriginRequired:
+      name: Origin
+      in: header
+      required: true
+      schema:
+        type: string
+        const: https://tracker.home.arpa
+    RequestMarker:
+      name: X-R002-Request
+      in: header
+      required: true
+      schema:
+        type: string
+        const: '1'
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9_-]{43}$

@@ -177,7 +177,7 @@ jobs:
       - run: chmod 700 "$RUNNER_TEMP/r001-candidate/r001-audit" "$RUNNER_TEMP/r001-review"
       - run: uv run --no-sync python -m scripts.verify_candidate aggregate --gate "$R001_GATE" --candidate "$RUNNER_TEMP/r001-candidate/r001-build/candidate.json" --audit-dir "$RUNNER_TEMP/r001-candidate/r001-audit" --review-dir "$RUNNER_TEMP/r001-review"
       - run: PYTHONPATH=src uv run --no-sync python scripts/export_openapi.py --output "$RUNNER_TEMP/generated-openapi.json"
-      - run: uv run --no-sync python scripts/verify_contract.py --expected specs/001-secure-application-foundation/contracts/openapi.yaml --actual "$RUNNER_TEMP/generated-openapi.json"
+      - run: uv run --no-sync python scripts/verify_contract.py --expected specs/002-local-accounts-authorization/contracts/openapi.yaml --actual "$RUNNER_TEMP/generated-openapi.json"
   integration-readiness:
     if: always()
     needs: [python-quality, python-tests, frontend-quality, security-static, dependency-audit, review-binding, feature-verification]

@@ -9,9 +9,14 @@ from martial_arts_tracker.db import StorageError, initialize, validate_store
 
 
 def config_for(path: Path, identity: str = "cdbd829b-2578-4fe4-8d30-1b3d26cb984b") -> Config:
+    key = path / "synthetic-key"
+    if not key.exists():
+        key.write_bytes(b"k" * 32)
+        key.chmod(0o400)
     return Config.from_mapping(
         {
             "R001_DATA_DIR": str(path),
+            "R002_ACCOUNT_KEY_FILE": str(key),
             "R001_INSTALLATION_ID": identity,
             "R001_PROXY_PEER": "172.31.80.2",
             "R001_BUILD_VERSION": "0.1.0-test",

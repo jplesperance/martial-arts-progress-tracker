@@ -1,5 +1,10 @@
+import json
+import sqlite3
 import ssl
+from contextlib import closing
 from unittest.mock import Mock, patch
+
+import pytest
 
 from martial_arts_tracker.__main__ import check, main, serve
 from martial_arts_tracker.config import APPLICATION
@@ -54,8 +59,6 @@ def test_serve_requires_client_certificate_and_disables_forwarding(app_config, t
 
 
 def test_tls_files_require_private_owned_regular_files(tmp_path, monkeypatch) -> None:
-    import pytest
-
     from martial_arts_tracker.__main__ import tls_file
     from martial_arts_tracker.config import ConfigError
 
@@ -113,3 +116,77 @@ def test_operator_service_and_migration_fail_closed_on_storage_error(
         assert main(["serve"]) == 1
     with patch("martial_arts_tracker.__main__.migrate", side_effect=StorageError("synthetic")):
         assert main(["migrate"]) == 1
+
+
+@pytest.mark.parametrize(
+    "damage", ["manifest", "invalid_mac_length", "missing_row", "missing_table", "wrong_key"]
+)
+@pytest.mark.parametrize("command", ["serve", "migrate"])
+def test_integrity_failure_is_detected_before_serving(
+    app_config, monkeypatch, capsys, command, damage
+):
+    from scripts.review_security_events import detect
+
+    if damage == "wrong_key":
+        app_config.key_file.chmod(0o600)
+        app_config.key_file.write_bytes(b"Z" * 32)
+        app_config.key_file.chmod(0o400)
+    else:
+        with closing(sqlite3.connect(app_config.database)) as db, db:
+            if damage == "manifest":
+                db.execute("UPDATE account_state SET mac=zeroblob(32)")
+            elif damage == "invalid_mac_length":
+                db.execute("PRAGMA ignore_check_constraints=ON")
+                db.execute("UPDATE account_state SET mac=zeroblob(1)")
+            elif damage == "missing_table":
+                db.execute("DROP TABLE account_state")
+            else:
+                db.execute("DELETE FROM account_state")
+    monkeypatch.setattr("martial_arts_tracker.__main__.Config.from_environment", lambda: app_config)
+    assert main([command]) == 1
+    events = capsys.readouterr().err.splitlines()
+    assert [json.loads(line)["event_code"] for line in events] == [
+        "integrity_failed",
+        "start_failed" if command == "serve" else "migrate_failed",
+    ]
+    rows = [
+        json.dumps(
+            {
+                "_UID": "0",
+                "_SYSTEMD_UNIT": "docker.service",
+                "CONTAINER_TAG": "r001-app",
+                "MESSAGE": line,
+            }
+        )
+        for line in events
+    ]
+    assert detect(rows).flags == {"account-integrity"}
+    assert str(app_config.key_file) not in "".join(events)
+
+
+@pytest.mark.parametrize("path", ["/", "/api/v1/status"])
+def test_readiness_and_shell_report_integrity_failure(client, app_config, capsys, path):
+    with closing(sqlite3.connect(app_config.database)) as db, db:
+        db.execute("UPDATE account_state SET mac=zeroblob(32)")
+    assert client.get(path).status_code == 503
+    assert "integrity_failed" in [
+        json.loads(line)["event_code"] for line in capsys.readouterr().err.splitlines()
+    ]
+
+
+def test_storage_corruption_triggers_alert_but_lock_contention_does_not(app_config):
+    from martial_arts_tracker.db import (
+        AccountIntegrityError,
+        StorageError,
+        _validate_schema,
+        read_manifest,
+    )
+
+    connection = Mock()
+    connection.execute.return_value.fetchall.return_value = [("invalid database",)]
+    with pytest.raises(AccountIntegrityError):
+        _validate_schema(connection, app_config.installation_id)
+    connection.execute.side_effect = sqlite3.OperationalError("database is locked")
+    with pytest.raises(StorageError) as exc:
+        read_manifest(connection, app_config)
+    assert not isinstance(exc.value, AccountIntegrityError)
