@@ -1,12 +1,12 @@
 # R002 browser and server-local operator contract
 
-**Status:** Proposed Phase 1 interface contract, subject to G02 approval. FR-001–014. The R001 [operator contract](../../001-secure-application-foundation/contracts/operations.md) and applicable ingress/parser requirements continue. Current API is the complete [OpenAPI definition](openapi.yaml) including the retained R001 status operation. [Data model](../data-model.md) and [authorization matrix](authorization.md) govern the security state and trusted facts.
+**Status:** G02-approved operator and browser contract. FR-001–014. The R001 [operator contract](../../001-secure-application-foundation/contracts/operations.md) and applicable ingress/parser requirements continue. Current API is the complete [OpenAPI definition](openapi.yaml) including the retained R001 status operation. [Data model](../data-model.md) and [authorization matrix](authorization.md) govern the security state and trusted facts.
 
 ## Deployment and local operator
 
 Existing trusted host operator config, restricted Docker administration, protected volume/identity, UID 10001/10002 and guarded Compose retain their meaning. Add required `R002_ACCOUNT_KEY_FILE` path to protected profile, strictly validated absolute regular-file path; host key material is owner UID 10001 mode 0400, one link, protected operator-owned parent, separate from application data directory and proxy/TLS key material. Bind this file read-only to app alone at `/run/r002-account-key`. Key is exactly 32 random bytes, generated once by authorized host-local explicit key setup before initial/migration operation, no clobber and no symlink/relative/profile execution. Securely arrange separate protected recovery copy. Missing file, wrong owner/mode/length, invalid binding, wrong state MAC or unresolved known recovery fails closed. Use the [account integrity key recovery procedure](#account-integrity-key-recovery) if the configured key is missing, damaged, or suspected compromised. Never put password/key in argv, environment variables, profile values, logs or source.
 
-Proposed guard grammar extends the existing exact `deploy/guarded-compose --env-file <absolute protected profile> --project-name r001-<name>` operation dispatcher. Keep current prefix and env configuration for compatibility. The operations below are proposed commands to implement and test:
+The guard grammar extends the existing exact `deploy/guarded-compose --env-file <absolute protected profile> --project-name r001-<name>` operation dispatcher. Keep current prefix and env configuration for compatibility. Use the following operations:
 
 | Operation after guard prefix | Arguments / behavior |
 | --- | --- |

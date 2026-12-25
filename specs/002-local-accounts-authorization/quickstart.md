@@ -1,6 +1,6 @@
 # Quickstart and verification guide — R002
 
-**Status:** Proposed Phase 1 validation/run guide. This specification is G01-approved. G02 approval is recorded in validation V013. Actual R002 packaged candidate and host acceptance remain pending. Commands marked **proposed** are the interface names to be implemented and verified in R002. The existing [R001 quickstart](../001-secure-application-foundation/quickstart.md) and [CI configuration](../../deploy/ci-configuration.md) supply the unchanged bootstrap, isolated network, storage, tool and evidence instructions.
+**Status:** G01 and G02 are approved. See V013 and the candidate evidence in [validation.md](validation.md) for the current verification status. The existing [R001 quickstart](../001-secure-application-foundation/quickstart.md) and [CI configuration](../../deploy/ci-configuration.md) supply the unchanged bootstrap, isolated network, storage, tool and evidence instructions.
 
 ## 1. Entry and environment
 
@@ -10,7 +10,7 @@ Use candidate-specific restricted external evidence directory and actual pinned 
 
 ## 2. Authoring quality and protected scope tests
 
-After implementing each behavior test-first, run the following existing commands with the approved pinned environment. New security tests and coverage inventory extensions are proposed implementation work.
+After implementing each behavior test-first, run the following existing commands with the approved pinned environment.
 
 ```bash
 uv lock --check
@@ -29,19 +29,19 @@ PYTHONPATH=src uv run --no-sync python scripts/export_openapi.py --output "$R002
 uv run --no-sync python scripts/verify_contract.py --expected specs/002-local-accounts-authorization/contracts/openapi.yaml --actual "$R002_EVIDENCE_DIR/generated-openapi.json"
 ```
 
-The contract target is already authored but the current app has only the R001 status route. The full R002 contract comparison is expected to fail before implementation. Extend tests to use explicit current full R002 contract and verify preserved exact R001 status baseline. Preserve the existing critical Python file inventory plus all new auth/session/permission/crypto/migration/host security code listed in plan. Require >=90% combined per critical file/module and >=80% package-wide, all frontend dimensions >=80%, no required skipped/xfail/zero-collected checks, lint/type pass. Validate actual scoped security and regression behavior, not coverage alone.
+Compare the exported OpenAPI contract with the full R002 contract and verify the exact R001 status baseline. Preserve the existing critical Python file inventory plus all new auth/session/permission/crypto/migration/host security code listed in plan. Require >=90% combined per critical file/module and >=80% package-wide, all frontend dimensions >=80%, no required skipped/xfail/zero-collected checks, lint/type pass. Validate actual scoped security and regression behavior, not coverage alone.
 
 - Unit tests: credential length/composition/UTF-8/context/common list and exact scrypt parameters, HMAC verification-before-parse, canonical two-slot state, expiry clocks and rate boundaries, default-deny permission truth table, safe event schema.
 - Integration tests: explicit initialization/upgrade from actual R001 prior schema, role slots and duplicate/third/disabled-slot denial, atomic password changes/rollback, concurrent reset/change/login/revision and maintenance locks, active unrelated account sessions, recovery pending and compatible restoration, bounded CLI arguments/TTY and no secret output.
 - Contract/security tests: exact current API success/error/body/schema/headers/cookies, login wrong/unknown/disabled and origin/header/CSRF rejection, current-session logout and affected account invalidation, direct permission/admin/role spoof/unknown action, missing or corrupt key/manifest, no CORS or production fixture operations, legacy R001 status/parser/transport. Use synthetic state only.
 - Existing static scans (Ruff security rules, Bandit, Gitleaks and Trivy configuration) and candidate audit/coverage scripts require actual result and finding-specific review. Review new/changed Bandit fixed-argv subprocess contexts, exact scanner findings and independent source code security/dependency/contract/migration review. No blanket prior dispositions.
 
-## 3. Isolated installation and local administration (proposed operator extensions)
+## 3. Isolated installation and local administration
 
-Prepare protected test profile with exact candidate application/proxy IDs and new `R002_ACCOUNT_KEY_FILE` path outside disposable application data, following [operator contract](contracts/operations.md). Use host operator identity and existing guarded compose with protected environment file `R001_ENV_FILE`; no secret values in shell arguments. A key setup command is proposed; only on a new authorized isolated configuration, it creates the configured file once with exact ownership/permissions. Preserve the key securely and separately. For existing state use the [stopped-service key recovery procedure](contracts/operations.md#account-integrity-key-recovery).
+Prepare protected test profile with exact candidate application/proxy IDs and new `R002_ACCOUNT_KEY_FILE` path outside disposable application data, following [operator contract](contracts/operations.md). Use the privileged host operator context and guarded Compose with protected environment file `R001_ENV_FILE`; no secret values in shell arguments. Run `account-key-init` only on a new authorized isolated configuration. It creates the key once with the required ownership and permissions. Preserve the key securely and separately. For existing state use the [stopped-service key recovery procedure](contracts/operations.md#account-integrity-key-recovery).
 
 ```bash
-# Proposed R002 command; never run against an ordinary instance.
+# R002 command; never run against an ordinary instance.
 deploy/guarded-compose --env-file "$R001_ENV_FILE" --project-name r001-r002 account-key-init
 # Select either init for an empty synthetic store or migrate for the existing exact R001 fixture.
 deploy/guarded-compose --env-file "$R001_ENV_FILE" --project-name r001-r002 init
@@ -57,11 +57,11 @@ deploy/guarded-compose --env-file "$R001_ENV_FILE" --project-name r001-r002 acco
 
 Verify exactly two slots, one each, no default account, no password/token or key in output, actual journal records for both operations and read-only key binding app-only. Attempt duplicate username, occupied role, third account, invalid role/args and insufficient operator privileges. Confirm accounts stable and denied attempts unchanged. Verify setup without key, wrong key, missing or changed account state, incompatible migration, wrong installation and failure-safe recovery on individual disposable copies. On the disposable fixture verify successful restoration from the trusted same-key copy and revalidation before startup. Verify blocked recovery and unchanged store for wrong or untrusted key material, suspected compromise and absence of a trusted key and state pair. Verify pre-migration recovery copy and staged/atomic publication; never lose or replace the ordinary store.
 
-With valid active sessions for both roles, run proposed `account reset-password student`, `account disable student`, `account enable student` via same guarded prefix. Verify changed/deactivated account old sessions fail and instructor's valid session remains operational with no service restart. Test password-change through browser, reset recovery, simultaneous mutations and role-preserving restore reconciliation on authorized fixture. On a disposable compatible R002 recovery fixture, stop the service and invoke guarded `migrate --recover NAME`. Exercise interruption immediately before publication and verify the original store remains unchanged. Exercise interruption immediately after publication and verify the authenticated recovered state already refuses normal startup. Use `account reconcile ROLE <active-or-disabled>` with fresh credentials and confirm startup stays blocked until every pending role is reconciled. No actual external backup or ordinary database operation is authorized in R002 acceptance.
+With valid active sessions for both roles, run `account reset-password student`, `account disable student`, `account enable student` via same guarded prefix. Verify changed/deactivated account old sessions fail and instructor's valid session remains operational with no service restart. Test password-change through browser, reset recovery, simultaneous mutations and role-preserving restore reconciliation on authorized fixture. On a disposable compatible R002 recovery fixture, stop the service and invoke guarded `migrate --recover NAME`. Exercise interruption immediately before publication and verify the original store remains unchanged. Exercise interruption immediately after publication and verify the authenticated recovered state already refuses normal startup. Use `account reconcile ROLE <active-or-disabled>` with fresh credentials and confirm startup stays blocked until every pending role is reconciled. No actual external backup or ordinary database operation is authorized in R002 acceptance.
 
 ## 4. Packaged local browser, security and availability (FR-001–014, SC-001–006)
 
-Use exact loaded candidate and environment values documented in R001 quickstart (`R001_TEST_URL`, `R001_EXPECTED_BUILD_VERSION`, `R001_TEST_CA`, `R001_FIREFOX_BINARY`, `R001_GECKODRIVER`, `R001_FIREFOX_PROFILE`, and applicable disposable storage fixture configuration). After implementing R002 suites, the existing packaged suite command will include all planned e2e browser, host ingestion and security cases:
+Use exact loaded candidate and environment values documented in R001 quickstart (`R001_TEST_URL`, `R001_EXPECTED_BUILD_VERSION`, `R001_TEST_CA`, `R001_FIREFOX_BINARY`, `R001_GECKODRIVER`, `R001_FIREFOX_PROFILE`, and applicable disposable storage fixture configuration). The packaged suite covers the browser, host ingestion and security cases:
 
 ```bash
 uv run --no-sync pytest -s tests/e2e tests/security -m e2e
